@@ -1,0 +1,3 @@
+sites/*/.env
+sites/*/.env.pulled
+.env

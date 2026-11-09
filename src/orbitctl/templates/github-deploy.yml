@@ -1,0 +1,33 @@
+# Da copiare nel repository del sito come .github/workflows/deploy.yml.
+# Nel repository del sito, Settings -> Secrets and variables -> Actions:
+#   secret   DEPLOY_KEY          la chiave privata la cui pubblica sta in keys/ del repository server
+#   variable DEPLOY_HOST         l'IP del server
+#   variable DEPLOY_USER         l'utente del sito (SITE_USER in site.env)
+#   variable DEPLOY_KNOWN_HOSTS  la chiave host del server, per essere sicuri di parlare con lui:
+#            ssh root@<ip> 'echo "<ip> $(cut -d" " -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"'
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy sul server
+        env:
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # nessun comando: la chiave sul server puo' lanciare solo il deploy del sito
+          ssh -T -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST"

@@ -1,0 +1,1 @@
+* * * * * ${SITE_USER} cd /home/${SITE_USER}/${DOMAIN} && php${PHP} artisan schedule:run >> storage/logs/scheduler.log 2>&1
