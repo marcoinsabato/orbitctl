@@ -1,5 +1,5 @@
-"""orbit doctor: i controlli del server e dei siti, in sola lettura. Gira sul server, come root.
-Ogni controllo è ok, avviso o errore; un errore vuol dire che qualcosa non funziona adesso."""
+"""orbit doctor: the checks of the server and the sites, read only. Runs on the server, as root.
+Each check is ok, warning or error; an error means something does not work right now."""
 from __future__ import annotations
 
 import datetime
@@ -14,8 +14,8 @@ import subprocess
 from . import ops, resources
 from .config import SrvError, list_domains, load_site, read
 
-OK, WARN, FAIL = "ok", "avviso", "errore"
-# file di sistema in /etc/cron.d, non di un sito
+OK, WARN, FAIL = "ok", "warning", "error"
+# system files in /etc/cron.d, not a site's
 SYSTEM_CRON = {"e2scrub_all", "php", "certbot", "sendmail", "sysstat", "popularity-contest", ".placeholder"}
 
 
@@ -27,9 +27,9 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except FileNotFoundError:
-        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} non installato")
+        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} not installed")
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", "tempo scaduto")
+        return subprocess.CompletedProcess(cmd, 124, "", "timed out")
 
 
 def _active(unit: str) -> bool:
@@ -53,9 +53,9 @@ def server_checks() -> list[dict]:
 
     units = ["nginx", "supervisor", "cron", "ssh", "fail2ban", "unattended-upgrades"] + [f"php{v}-fpm" for v in php]
     down = [u for u in units if not _active(u)]
-    out.append(_check(S, "servizi", FAIL if down else OK,
-                      f"fermi: {', '.join(down)}" if down else ", ".join(units),
-                      "systemctl status <servizio>, poi systemctl start <servizio>" if down else ""))
+    out.append(_check(S, "services", FAIL if down else OK,
+                      f"stopped: {', '.join(down)}" if down else ", ".join(units),
+                      "systemctl status <service>, then systemctl start <service>" if down else ""))
 
     r = _run(["nginx", "-t"])
     out.append(_check(S, "nginx -t", OK if r.returncode == 0 else FAIL, "" if r.returncode == 0 else _first_line(r)))
@@ -67,33 +67,33 @@ def server_checks() -> list[dict]:
     r = _run(["fail2ban-client", "status", "sshd"])
     if r.returncode == 0:
         banned = re.search(r"Currently banned:\s*(\d+)", r.stdout)
-        out.append(_check(S, "fail2ban sshd", OK, f"jail attivo, {banned.group(1) if banned else '?'} ip bloccati"))
+        out.append(_check(S, "fail2ban sshd", OK, f"jail active, {banned.group(1) if banned else '?'} ips banned"))
     else:
-        out.append(_check(S, "fail2ban sshd", FAIL, _first_line(r), "rilancia bootstrap.sh"))
+        out.append(_check(S, "fail2ban sshd", FAIL, _first_line(r), "run bootstrap.sh again"))
 
     r = _run(["ufw", "status"])
     missing = [rule for rule in ("OpenSSH", "Nginx Full") if rule not in r.stdout]
     if "Status: active" not in r.stdout:
-        out.append(_check(S, "firewall", FAIL, "ufw non attivo", "rilancia bootstrap.sh"))
+        out.append(_check(S, "firewall", FAIL, "ufw not active", "run bootstrap.sh again"))
     else:
         out.append(_check(S, "firewall", FAIL if missing else OK,
-                          f"mancano le regole {', '.join(missing)}" if missing else "ufw attivo: 22, 80, 443",
-                          "rilancia bootstrap.sh" if missing else ""))
+                          f"missing rules {', '.join(missing)}" if missing else "ufw active: 22, 80, 443",
+                          "run bootstrap.sh again" if missing else ""))
 
     sshd = dict(line.split(None, 1) for line in _run(["sshd", "-T"]).stdout.splitlines() if " " in line)
     bad = []
     if sshd.get("passwordauthentication") != "no":
-        bad.append("login con password attivo")
+        bad.append("password login enabled")
     if sshd.get("permitrootlogin") not in ("without-password", "prohibit-password", "no"):
-        bad.append(f"root con password ({sshd.get('permitrootlogin', '?')})")
-    out.append(_check(S, "ssh", FAIL if bad else OK, ", ".join(bad) or "solo chiavi, root solo con chiave",
-                      "rilancia bootstrap.sh" if bad else ""))
+        bad.append(f"root with password ({sshd.get('permitrootlogin', '?')})")
+    out.append(_check(S, "ssh", FAIL if bad else OK, ", ".join(bad) or "keys only, root only with a key",
+                      "run bootstrap.sh again" if bad else ""))
 
     hidden = [u for u in [f"php{v}-fpm" for v in php] + ["supervisor", "cron"]
               if _run(["systemctl", "show", "-p", "ProtectProc", "--value", u]).stdout.strip() != "invisible"]
-    out.append(_check(S, "isolamento /proc", WARN if hidden else OK,
-                      f"senza ProtectProc=invisible: {', '.join(hidden)}" if hidden else "ProtectProc=invisible",
-                      "orbit php install <versione> per ognuna (rimette il drop-in)" if hidden else ""))
+    out.append(_check(S, "/proc isolation", WARN if hidden else OK,
+                      f"without ProtectProc=invisible: {', '.join(hidden)}" if hidden else "ProtectProc=invisible",
+                      "orbit php install <version> for each one (puts the drop-in back)" if hidden else ""))
 
     from . import opcache, runtimes
 
@@ -104,60 +104,60 @@ def server_checks() -> list[dict]:
         issues = opcache.problems(st) if st else []
         out.append(_check(S, f"opcache {v}", WARN if issues or not st else OK,
                           "; ".join(issues) + f" ({opcache.describe(st)})" if issues
-                          else opcache.describe(st) if st else f"stato non disponibile dal pool www di PHP {v}",
-                          f"orbit php install {v} rimette le impostazioni di orbit (docs/runtimes.md)" if issues
+                          else opcache.describe(st) if st else f"state not available from the www pool of PHP {v}",
+                          f"orbit php install {v} puts orbit's settings back (docs/runtimes.md)" if issues
                           else "" if st else f"systemctl status php{v}-fpm"))
 
     node, python = runtimes.node_installed(), runtimes.python_installed()
     installed = ([f"PHP {v}" for v in php] + [f"Node {m}" for m in node] + [f"Python {m}" for m in python])
     unused = ([f"PHP {v}" for v in php if not runtimes.users("php", v)]
               + [f"Node {m}" for m in node if not runtimes.users("node", m)]
-              + (["il Node di sistema (NodeSource)"] if runtimes.node_list()["system"] and not runtimes.system_node_users() else [])
+              + (["the system Node (NodeSource)"] if runtimes.node_list()["system"] and not runtimes.system_node_users() else [])
               + [f"Python {m}" for m in python if not runtimes.users("python", m) and not runtimes.venvs(m)])
-    out.append(_check(S, "versioni", WARN if unused else OK,
-                      f"nessun sito usa {', '.join(unused)}" if unused else ", ".join(installed),
-                      "orbit php|node|python remove <versione> (system per NodeSource): senza --yes mostra cosa toglie"
+    out.append(_check(S, "versions", WARN if unused else OK,
+                      f"no site uses {', '.join(unused)}" if unused else ", ".join(installed),
+                      "orbit php|node|python remove <version> (system for NodeSource): without --yes it shows what it removes"
                       if unused else ""))
     failed = [f"{kind}: {v['error']}" for kind, v in sorted(runtimes.state().items()) if v.get("error")]
     if failed or node or python:
-        out.append(_check(S, "aggiornamenti node/python", WARN if failed else OK,
-                          "; ".join(failed) if failed else "ogni lunedì alle 4",
+        out.append(_check(S, "node/python updates", WARN if failed else OK,
+                          "; ".join(failed) if failed else "every Monday at 4",
                           f"orbit node update, orbit python update; {runtimes.LOG}" if failed else ""))
 
     periodic = _run(["apt-config", "dump", "APT::Periodic::Unattended-Upgrade"]).stdout
     extra = os.path.isfile("/etc/apt/apt.conf.d/51unattended-upgrades-sites")
     ok = '"1"' in periodic and extra
-    out.append(_check(S, "aggiornamenti", OK if ok else WARN,
-                      "automatici, anche PHP" if ok else "unattended-upgrades non configurato del tutto",
-                      "" if ok else "rilancia bootstrap.sh"))
+    out.append(_check(S, "updates", OK if ok else WARN,
+                      "automatic, PHP too" if ok else "unattended-upgrades not fully configured",
+                      "" if ok else "run bootstrap.sh again"))
 
     if os.path.exists("/var/run/reboot-required"):
-        out.append(_check(S, "riavvio", WARN, "richiesto da un aggiornamento", "reboot quando c'è poco traffico"))
+        out.append(_check(S, "reboot", WARN, "required by an update", "reboot when traffic is low"))
 
     disk = shutil.disk_usage("/")
     used = disk.used * 100 // disk.total
-    out.append(_check(S, "disco", OK if used < 85 else WARN if used < 95 else FAIL, f"{used}% pieno",
-                      "" if used < 85 else "orbit status; log e backup in /root/backups"))
+    out.append(_check(S, "disk", OK if used < 85 else WARN if used < 95 else FAIL, f"{used}% full",
+                      "" if used < 85 else "orbit status; logs and backups in /root/backups"))
     mem = ops._meminfo()
     free = mem["MemAvailable"] * 100 // mem["MemTotal"]
-    out.append(_check(S, "memoria", OK if free >= 10 else WARN, f"{free}% libera",
-                      "" if free >= 10 else "orbit status: guarda i processi"))
-    out.append(_check(S, "swap", OK if mem["SwapTotal"] else WARN, "attiva" if mem["SwapTotal"] else "nessuna",
-                      "" if mem["SwapTotal"] else "rilancia bootstrap.sh"))
+    out.append(_check(S, "memory", OK if free >= 10 else WARN, f"{free}% free",
+                      "" if free >= 10 else "orbit status: look at the processes"))
+    out.append(_check(S, "swap", OK if mem["SwapTotal"] else WARN, "active" if mem["SwapTotal"] else "none",
+                      "" if mem["SwapTotal"] else "run bootstrap.sh again"))
 
     tz = _run(["timedatectl", "show", "-p", "Timezone", "--value"]).stdout.strip()
-    out.append(_check(S, "fuso orario", OK if tz == "Europe/Rome" else WARN, tz,
+    out.append(_check(S, "timezone", OK if tz == "Europe/Rome" else WARN, tz,
                       "" if tz == "Europe/Rome" else "timedatectl set-timezone Europe/Rome"))
 
     if glob.glob("/etc/letsencrypt/live/*/fullchain.pem"):
         active = _active("certbot.timer")
         failed = _run(["systemctl", "is-failed", "--quiet", "certbot.service"]).returncode == 0
         if not active:
-            out.append(_check(S, "rinnovi certificati", FAIL, "certbot.timer fermo",
+            out.append(_check(S, "certificate renewals", FAIL, "certbot.timer stopped",
                               "systemctl enable --now certbot.timer"))
         else:
-            out.append(_check(S, "rinnovi certificati", WARN if failed else OK,
-                              "l'ultimo rinnovo è fallito" if failed else "certbot.timer attivo",
+            out.append(_check(S, "certificate renewals", WARN if failed else OK,
+                              "the last renewal failed" if failed else "certbot.timer active",
                               "journalctl -u certbot -n 50; certbot renew --dry-run" if failed else ""))
 
     from . import db
@@ -166,17 +166,17 @@ def server_checks() -> list[dict]:
     if db.installed():
         try:
             bind = db.query("select @@bind_address")[0][0]
-            # con mysqlx = 0 il plugin c'è ma è DISABLED, e @@mysqlx non esiste
+            # with mysqlx = 0 the plugin is there but DISABLED, and @@mysqlx does not exist
             x = db.query("select plugin_status from information_schema.plugins where plugin_name = 'mysqlx'")
             x_on = bool(x) and x[0][0] == "ACTIVE"
             local = bind == "127.0.0.1" and not x_on
             out.append(_check(S, "mysql", OK if local else FAIL,
-                              "attivo, solo su 127.0.0.1" if local else f"bind_address {bind}, mysqlx {'attivo' if x_on else 'spento'}",
-                              "" if local else "manca templates/mysql.cnf: MYSQL=1 ./bootstrap.sh"))
+                              "active, only on 127.0.0.1" if local else f"bind_address {bind}, mysqlx {'on' if x_on else 'off'}",
+                              "" if local else "templates/mysql.cnf missing: MYSQL=1 ./bootstrap.sh"))
         except SrvError as e:
             out.append(_check(S, "mysql", FAIL, e.message, "systemctl status mysql"))
     elif needed or shutil.which("mysqld"):
-        out.append(_check(S, "mysql", FAIL, "non installato o fermo", "MYSQL=1 ./bootstrap.sh; systemctl status mysql"))
+        out.append(_check(S, "mysql", FAIL, "not installed or stopped", "MYSQL=1 ./bootstrap.sh; systemctl status mysql"))
 
     from . import redis
 
@@ -184,41 +184,41 @@ def server_checks() -> list[dict]:
         state = redis.system_state()
         ok = state == "masked"
         out.append(_check(S, "redis", OK if ok else WARN,
-                          f"{redis.version()}, un Redis per sito; quello di sistema {state}",
-                          "" if ok else "orbit redis install lo spegne: su 127.0.0.1:6379 ci entra ogni utente"))
+                          f"{redis.version()}, one Redis per site; the system one {state}",
+                          "" if ok else "orbit redis install turns it off: every user can get into 127.0.0.1:6379"))
     elif any(load_site(d).redis for d in list_domains()):
-        out.append(_check(S, "redis", FAIL, "non installato, e un sito ha REDIS=on", "orbit redis install"))
+        out.append(_check(S, "redis", FAIL, "not installed, and a site has REDIS=on", "orbit redis install"))
 
     from . import backup
 
     if not backup.configured():
-        out.append(_check(S, "backup", WARN, "non configurati", "dal Mac: orbit backup init <repository> (docs/backup.md)"))
+        out.append(_check(S, "backup", WARN, "not configured", "from your computer: orbit backup init <repository> (docs/backup.md)"))
     else:
         cron = os.path.isfile(backup.CRON)
-        out.append(_check(S, "backup", OK if cron else WARN, "restic, ogni notte alle 3:30" if cron else "manca il cron",
+        out.append(_check(S, "backup", OK if cron else WARN, "restic, every night at 3:30" if cron else "the cron is missing",
                           "" if cron else "orbit backup init <repository>"))
 
     from . import monitor
 
     status, detail, hint = monitor.health()
-    out.append(_check(S, "monitoraggio", status, detail, hint))
+    out.append(_check(S, "monitoring", status, detail, hint))
 
     from . import audit
 
     cron = os.path.isfile(audit.CRON)
-    out.append(_check(S, "controlli di sicurezza", OK if cron else WARN,
-                      "orbit audit ogni notte alle 4:00" if cron else "manca il cron",
+    out.append(_check(S, "security checks", OK if cron else WARN,
+                      "orbit audit every night at 4:00" if cron else "the cron is missing",
                       "" if cron else "orbit audit cron"))
 
     missing = [p for p in ("/etc/srv-server", "/usr/local/bin/orbit", "/usr/local/bin/srv") if not os.path.exists(p)]
     marker = not missing
-    out.append(_check(S, "orbit", OK if marker else WARN, "installato" if marker else f"manca {', '.join(missing)}",
-                      "" if marker else "rilancia bootstrap.sh"))
+    out.append(_check(S, "orbit", OK if marker else WARN, "installed" if marker else f"missing {', '.join(missing)}",
+                      "" if marker else "run bootstrap.sh again"))
     return out
 
 
 def orphans() -> list[str]:
-    """Configurazioni di siti che non sono più in sites/ (per esempio dopo una rimozione a metà)."""
+    """Configurations of sites no longer in sites/ (for example after a half-done removal)."""
     domains = set(list_domains())
     users = {load_site(d).user for d in domains}
     try:
@@ -243,14 +243,14 @@ def orphans() -> list[str]:
         name = os.path.basename(path)
         if name not in SYSTEM_CRON and name not in users and name in site_users | {p.pw_name for p in pwd.getpwall()}:
             found.append(path)
-    found += [f"utente {u}" for u in sorted(site_users - users)]
+    found += [f"user {u}" for u in sorted(site_users - users)]
     return sorted(found)
 
 
-# --- siti -------------------------------------------------------------------
+# --- sites -------------------------------------------------------------------
 
 def _app_log(site) -> str:
-    """Il log da guardare se il sito non risponde (orbit logs <sito> <tipo>)."""
+    """The log to look at if the site does not answer (orbit logs <site> <type>)."""
     return {"laravel": "laravel", "nextjs": "next"}.get(site.type, "nginx")
 
 
@@ -263,116 +263,116 @@ def site_checks(domain: str, programs: list[dict]) -> list[dict]:
     try:
         pwd.getpwnam(site.user)
     except KeyError:
-        return [_check(domain, "creato", WARN, f"l'utente {site.user} non esiste", f"orbit site create {domain}")]
+        return [_check(domain, "created", WARN, f"user {site.user} does not exist", f"orbit site create {domain}")]
 
     try:
         changes = resources.plan(site)
-        out.append(_check(domain, "configurazione", WARN if changes else OK,
-                          f"{len(changes)} differenze da quella in commit" if changes else "uguale a quella in commit",
-                          f"orbit plan {domain}, poi orbit apply {domain}" if changes else ""))
+        out.append(_check(domain, "configuration", WARN if changes else OK,
+                          f"{len(changes)} differences from the committed one" if changes else "same as the committed one",
+                          f"orbit plan {domain}, then orbit apply {domain}" if changes else ""))
     except SrvError as e:
-        out.append(_check(domain, "configurazione", FAIL, e.message, e.hint or ""))
+        out.append(_check(domain, "configuration", FAIL, e.message, e.hint or ""))
 
     cert = ops._cert(site)
     if cert["type"] != "letsencrypt":
-        out.append(_check(domain, "certificato", WARN, "autofirmato", f"dopo il cambio DNS: orbit cert {domain}"))
+        out.append(_check(domain, "certificate", WARN, "self-signed", f"after the DNS switch: orbit cert {domain}"))
     else:
         days = cert["days"]
-        out.append(_check(domain, "certificato", OK if days >= 20 else WARN if days >= 7 else FAIL,
-                          f"scade il {cert['expires']} ({days} giorni)",
-                          "" if days >= 20 else "il rinnovo automatico non va: certbot renew --dry-run"))
+        out.append(_check(domain, "certificate", OK if days >= 20 else WARN if days >= 7 else FAIL,
+                          f"expires on {cert['expires']} ({days} days)",
+                          "" if days >= 20 else "automatic renewal is not working: certbot renew --dry-run"))
 
     if not site.workers and (site.file("supervisor.conf") or site.file("cron")):
-        out.append(_check(domain, "processi", WARN, "spenti con WORKERS=off, anche il cron",
-                          f"quando il sito è solo qui: togli WORKERS=off da site.env, poi orbit apply {domain}"))
-    # deploy.sh di Next.js ferma next start con fuser (psmisc, bootstrap.sh)
+        out.append(_check(domain, "programs", WARN, "off with WORKERS=off, the cron too",
+                          f"when the site is only here: remove WORKERS=off from site.env, then orbit apply {domain}"))
+    # Next.js's deploy.sh stops next start with fuser (psmisc, bootstrap.sh)
     if site.type == "nextjs" and not shutil.which("fuser"):
-        out.append(_check(domain, "deploy", FAIL, "manca fuser: il deploy non riavvia Next.js",
-                          "apt-get install psmisc, o rilancia bootstrap.sh"))
+        out.append(_check(domain, "deploy", FAIL, "fuser is missing: the deploy does not restart Next.js",
+                          "apt-get install psmisc, or run bootstrap.sh again"))
     mine = ops.site_programs(site, programs)
     stopped = [p["name"] for p in mine if p["state"] != "RUNNING"]
     if mine:
-        out.append(_check(domain, "processi", FAIL if stopped else OK,
-                          f"fermi: {', '.join(stopped)}" if stopped else f"{len(mine)} attivi" if len(mine) > 1 else "1 attivo",
-                          f"orbit logs {domain} <processo>, poi orbit restart {domain}" if stopped else ""))
+        out.append(_check(domain, "programs", FAIL if stopped else OK,
+                          f"stopped: {', '.join(stopped)}" if stopped else f"{len(mine)} running" if len(mine) > 1 else "1 running",
+                          f"orbit logs {domain} <program>, then orbit restart {domain}" if stopped else ""))
 
-    # il deploy da GitHub entra solo con le chiavi limitate del file di root (bootstrap.sh, 90-sites.conf)
+    # the deploy from GitHub gets in only with the restricted keys of the root-owned file (bootstrap.sh, 90-sites.conf)
     r = _run(["sshd", "-T", "-C", f"user={site.user},host=localhost,addr=127.0.0.1"])
     keys = next((line.split(None, 1)[1] for line in r.stdout.splitlines() if line.startswith("authorizedkeysfile ")), "?")
     ok = keys.startswith("/etc/ssh/authorized_keys/")
-    out.append(_check(domain, "chiavi ssh", OK if ok else FAIL, keys,
-                      "" if ok else "manca 90-sites.conf o l'utente non è nel gruppo sites: bootstrap.sh, orbit apply"))
+    out.append(_check(domain, "ssh keys", OK if ok else FAIL, keys,
+                      "" if ok else "90-sites.conf is missing or the user is not in the sites group: bootstrap.sh, orbit apply"))
 
     r = _run(["curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "10",
               "--resolve", f"{domain}:443:127.0.0.1", f"https://{domain}/"])
     code = r.stdout.strip()
     ok = code.isdigit() and code != "000" and int(code) < 500
-    out.append(_check(domain, "risposta https", OK if ok else FAIL, f"HTTP {code or '?'}",
+    out.append(_check(domain, "https response", OK if ok else FAIL, f"HTTP {code or '?'}",
                       "" if ok else f"orbit logs {domain} {_app_log(site)}; orbit logs {domain} nginx"))
     from . import backup
 
     if backup.configured():
         last = backup.last(site)
         if last is None:
-            out.append(_check(domain, "backup", WARN, "mai fatto", f"orbit backup run {domain}"))
+            out.append(_check(domain, "backup", WARN, "never done", f"orbit backup run {domain}"))
         elif not last["ok"]:
-            out.append(_check(domain, "backup", FAIL, f"l'ultimo è fallito: {last['error']}", f"orbit backup run {domain}"))
+            out.append(_check(domain, "backup", FAIL, f"the last one failed: {last['error']}", f"orbit backup run {domain}"))
         else:
             when = datetime.datetime.fromisoformat(last["at"])
             hours = (datetime.datetime.now(when.tzinfo) - when).total_seconds() / 3600
             out.append(_check(domain, "backup", OK if hours < 30 else WARN,
-                              f"snapshot {last['snapshot']} di {hours:.0f} ore fa",
-                              "" if hours < 30 else f"il cron notturno non va: orbit backup run {domain}, /var/log/srv-backup.log"))
+                              f"snapshot {last['snapshot']} from {hours:.0f} hours ago",
+                              "" if hours < 30 else f"the nightly cron is not running: orbit backup run {domain}, /var/log/srv-backup.log"))
 
-    # un sito statico non ha .env; php e nextjs possono non averlo
+    # a static site has no .env; php and nextjs may not have one
     has_env = os.path.isfile(f"{site.app}/.env")
     if site.type == "laravel" and not has_env:
-        out.append(_check(domain, ".env", FAIL, "manca", f"orbit site migrate {domain}, oppure orbit env set"))
+        out.append(_check(domain, ".env", FAIL, "missing", f"orbit site migrate {domain}, or orbit env set"))
     elif has_env and site.db == "mysql":
         from . import db
 
         if not db.installed():
-            out.append(_check(domain, "database", FAIL, "MySQL non c'è", "MYSQL=1 ./bootstrap.sh"))
+            out.append(_check(domain, "database", FAIL, "MySQL is not there", "MYSQL=1 ./bootstrap.sh"))
         elif not any(r["name"] == site.db_name for r in db.databases()):
-            out.append(_check(domain, "database", FAIL, f"{site.db_name} non c'è", f"orbit db create {domain}"))
+            out.append(_check(domain, "database", FAIL, f"{site.db_name} does not exist", f"orbit db create {domain}"))
         else:
             problem = db.check_env(site)
             out.append(_check(domain, "database", FAIL if problem else OK,
-                              problem or f"{site.db_name}, {db.tables(site)} tabelle; credenziali del .env valide",
-                              f"orbit db create {domain} rimette le credenziali nel .env" if problem else ""))
+                              problem or f"{site.db_name}, {db.tables(site)} tables; .env credentials valid",
+                              f"orbit db create {domain} puts the credentials back in the .env" if problem else ""))
 
     if site.redis:
         from . import redis
 
         if site.uses_php and not os.path.isfile(f"/etc/php/{site.php}/mods-available/redis.ini"):
-            out.append(_check(domain, "redis", FAIL, f"manca l'estensione redis di PHP {site.php}",
+            out.append(_check(domain, "redis", FAIL, f"PHP {site.php}'s redis extension is missing",
                               f"orbit php install {site.php}"))
         else:
             data = redis.info(site.redis_socket)
             out.append(_check(domain, "redis", OK if data else FAIL,
-                              f"attivo, {data['used_memory_human']} usati su {site.redis_memory}, {redis.keys(data)} chiavi"
-                              if data else f"non risponde su {site.redis_socket}",
-                              "" if data else f"orbit logs {domain} redis, poi orbit restart {domain} redis"))
+                              f"active, {data['used_memory_human']} used of {site.redis_memory}, {redis.keys(data)} keys"
+                              if data else f"does not answer on {site.redis_socket}",
+                              "" if data else f"orbit logs {domain} redis, then orbit restart {domain} redis"))
 
-    # pacchetti, configurazione ed esposizione: l'ultimo risultato di orbit audit (il cron delle 4:00)
+    # packages, configuration and exposure: the latest result of orbit audit (the 4:00 cron)
     from . import audit
 
     status, detail, hint = audit.check(audit.state().get(domain))
-    out.append(_check(domain, "sicurezza", status, detail, hint.replace("<sito>", domain)))
+    out.append(_check(domain, "security", status, detail, hint.replace("<site>", domain)))
     return out
 
 
 def run() -> list[dict]:
     checks = server_checks()
     extra = orphans()
-    checks.append(_check("server", "configurazioni orfane", WARN if extra else OK,
-                         ", ".join(extra) if extra else "nessuna",
-                         "di siti che non sono più in sites/: vanno tolte a mano" if extra else ""))
+    checks.append(_check("server", "orphan configurations", WARN if extra else OK,
+                         ", ".join(extra) if extra else "none",
+                         "from sites no longer in sites/: remove them by hand" if extra else ""))
     programs = ops.supervisor_programs()
     for domain in list_domains():
         try:
             checks += site_checks(domain, programs)
         except SrvError as e:
-            # un controllo che non riesce non deve nascondere gli altri siti
-            checks.append(_check(domain, "controlli", FAIL, e.message, e.hint or ""))
+            # a failing check must not hide the other sites
+            checks.append(_check(domain, "checks", FAIL, e.message, e.hint or ""))
     return checks

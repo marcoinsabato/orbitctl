@@ -1,8 +1,8 @@
-"""orbit ui: la dashboard nel terminale, sul Mac (docs/orbit.md, "La dashboard").
+"""orbit ui: the dashboard in the terminal, on your computer (docs/orbit.md, "The dashboard").
 
-Qui la parte con la sola libreria standard: i dati (orbit status, sites e doctor --json), i giri
-che chiedono qualcosa sul terminale (il .env nell'editor) e l'avvio. L'interfaccia è in tui.py: solo
-lei usa Textual, che si installa con pip install 'orbitctl[ui]'.
+This is the part that uses only the standard library: the data (orbit status, sites and doctor --json),
+the steps that ask something on the terminal (the .env in the editor) and the startup. The interface is in
+tui.py: only that uses Textual, installed with pip install 'orbitctl[ui]'.
 """
 from __future__ import annotations
 
@@ -17,38 +17,38 @@ import sys
 from . import envfile
 from .config import PROJECT, SrvError, load_site
 
-# orbit lanciato dalla dashboard: lo stesso Python, lo stesso progetto (ORBIT_PROJECT, da config)
+# orbit started by the dashboard: the same Python, the same project (ORBIT_PROJECT, from config)
 ORBIT = [sys.executable, "-m", "orbitctl"]
-PREFS = os.path.expanduser("~/.config/orbit/ui.json")  # preferenze della dashboard: il tema
-# l'ultima risposta del server per ogni pannello: all'avvio la dashboard la mostra subito, poi aggiorna
+PREFS = os.path.expanduser("~/.config/orbit/ui.json")  # dashboard preferences: the theme
+# the server's latest answer for each panel: at startup the dashboard shows it at once, then refreshes
 CACHE_DIR = os.path.expanduser("~/.cache/orbit")
 
-RANK = {"ok": 0, "avviso": 1, "errore": 2}
-MARK = {None: "·", "ok": "●", "avviso": "▲", "errore": "✖"}
+RANK = {"ok": 0, "warning": 1, "error": 2}
+MARK = {None: "·", "ok": "●", "warning": "▲", "error": "✖"}
 
-# orbit <kind>: nome, esempio di versione
+# orbit <kind>: name, example version
 RUNTIMES = (("php", "PHP", "8.3"), ("node", "Node", "22"), ("python", "Python", "3.12"))
 
-# editor che tornano subito se non gli si dice di aspettare la chiusura del file
+# editors that return at once unless told to wait for the file to close
 WAIT_EDITORS = {"code", "code-insiders", "cursor", "windsurf", "subl", "zed"}
 
-Row = tuple[str, str, "str | None"]  # etichetta, valore, livello (ok, avviso, errore, dim o None)
+Row = tuple[str, str, "str | None"]  # label, value, level (ok, warning, error, dim or None)
 
 
-# --- dati -------------------------------------------------------------------
+# --- data -------------------------------------------------------------------
 
 def fetch(args: list[str]) -> tuple[object, str | None]:
-    """orbit <args> --json; stdin chiuso, così ssh non legge i tasti della dashboard."""
+    """orbit <args> --json; stdin closed, so ssh does not read the dashboard's keys."""
     try:
         r = subprocess.run([*ORBIT, *args, "--json"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=300)
     except subprocess.TimeoutExpired:
-        return None, f"orbit {' '.join(args)}: nessuna risposta in 5 minuti"
+        return None, f"orbit {' '.join(args)}: no answer in 5 minutes"
     try:
         return json.loads(r.stdout), None
     except ValueError:
         err = [line for line in r.stderr.splitlines() if line.strip()]
-        return None, f"orbit {' '.join(args)}: {err[0] if err else 'risposta non valida'}"
+        return None, f"orbit {' '.join(args)}: {err[0] if err else 'invalid answer'}"
 
 
 def worst(checks: list[dict] | None) -> str | None:
@@ -66,11 +66,11 @@ def fmt_date(iso: str | None, time: bool = True) -> str:
 
 
 def _level(pct: float, warn: float, err: float) -> str:
-    return "errore" if pct >= err else "avviso" if pct >= warn else "ok"
+    return "error" if pct >= err else "warning" if pct >= warn else "ok"
 
 
 def gauges(status: dict) -> list[dict]:
-    """CPU (carico su numero di cpu), memoria e disco: etichetta, percentuale, testo, livello."""
+    """CPU (load over number of cpus), memory and disk: label, percentage, text, level."""
     load, cpus = status["load"][0], status["cpus"] or 1
     out = [{"label": "CPU", "pct": min(100.0, load * 100 / cpus), "text": f"{load:.2f}",
             "level": _level(load * 100 / cpus, 80, 100)}]
@@ -88,21 +88,21 @@ def gauges(status: dict) -> list[dict]:
 def alerts(status: dict) -> list[tuple[str, str]]:
     out = []
     if status["failed_units"]:
-        out.append((f"servizi fermi: {', '.join(status['failed_units'])}", "errore"))
+        out.append((f"stopped services: {', '.join(status['failed_units'])}", "error"))
     if status["swap"]["used"]:
-        out.append((f"swap {status['swap']['used'] / 2**20:.0f}M", "avviso"))
+        out.append((f"swap {status['swap']['used'] / 2**20:.0f}M", "warning"))
     if status["reboot_required"]:
-        out.append(("riavvio richiesto", "avviso"))
+        out.append(("reboot required", "warning"))
     return out
 
 
 def env_row(domain: str, state: str | None) -> Row:
     path = f"sites/{domain}/.env"
     if state is None:
-        return (".env", "sul Mac nessuna copia", "dim")
-    if state == "modificato":
-        return (".env", f"{path}: modifiche non mandate al server (e per mandarle)", "avviso")
-    return (".env", f"{path}: copia sul Mac, uguale a quella scaricata", None)
+        return (".env", "no local copy", "dim")
+    if state == "modified":
+        return (".env", f"{path}: changes not sent to the server (e to send them)", "warning")
+    return (".env", f"{path}: local copy, same as the downloaded one", None)
 
 
 def cert_days(info: dict | None) -> int | None:
@@ -116,51 +116,51 @@ def site_rows(domain: str, info: dict | None, site=None, env: str | None = None)
         parts = [f"{name} {version}" for name, version in (("PHP", site.php), ("Node", getattr(site, "node", "")),
                                                             ("Python", getattr(site, "python", ""))) if version]
         versions = " · ".join(parts) or "-"
-        rows.append(("tipo", getattr(site, "type", "laravel"), None))
-        rows.append(("utente", site.user, None))
-        rows.append(("versioni", versions + (f" · database {site.db}" if site.db else ""), None))
+        rows.append(("type", getattr(site, "type", "laravel"), None))
+        rows.append(("user", site.user, None))
+        rows.append(("versions", versions + (f" · database {site.db}" if site.db else ""), None))
         if site.aliases:
             rows.append(("alias", site.aliases, None))
         rows.append(("repository", f"{site.repo} ({site.branch})", None))
         if not site.workers:
-            rows.append(("processi", "processi e cron spenti (WORKERS=off)", "avviso"))
+            rows.append(("programs", "programs and crons off (WORKERS=off)", "warning"))
         rows.append(env_row(domain, env))
     if info is None:
-        rows.append(("server", "stato in arrivo…", "dim"))
+        rows.append(("server", "status on its way…", "dim"))
         return rows
     if not info.get("created"):
-        rows.append(("server", "non ancora creato: orbit site create", "errore"))
+        rows.append(("server", "not created yet: orbit site create", "error"))
     cert = info.get("cert") or {}
     days = cert_days(info)
     if days is not None:
-        level = "errore" if days < 15 else "avviso" if days < 30 else None
-        rows.append(("certificato", f"Let's Encrypt, scade il {fmt_date(cert.get('expires'), time=False)} ({days} giorni)",
+        level = "error" if days < 15 else "warning" if days < 30 else None
+        rows.append(("certificate", f"Let's Encrypt, expires on {fmt_date(cert.get('expires'), time=False)} ({days} days)",
                      level))
     elif cert:
-        rows.append(("certificato", f"{cert['type']} (dopo il DNS: orbit cert)", "avviso"))
+        rows.append(("certificate", f"{cert['type']} (after the DNS: orbit cert)", "warning"))
     for p in info.get("programs") or []:
-        rows.append(("processo", f"{p['name']} {p['state']}", "ok" if p["state"] == "RUNNING" else "errore"))
+        rows.append(("program", f"{p['name']} {p['state']}", "ok" if p["state"] == "RUNNING" else "error"))
     code = info.get("code")
     if code:
-        rows.append(("codice", f"{code['commit']} del {fmt_date(code['date'])} · {code['subject']}", None))
+        rows.append(("code", f"{code['commit']} of {fmt_date(code['date'])} · {code['subject']}", None))
     applied = info.get("applied")
     if applied:
-        rows.append(("apply", f"{applied['commit']} del {fmt_date(applied['at'])}", None))
+        rows.append(("apply", f"{applied['commit']} of {fmt_date(applied['at'])}", None))
     return rows
 
 
-# I tipi di sito della procedura guidata (+ su Sites): nome e cosa vuol dire (docs/site-config.md#tipi-di-sito)
-SITE_TYPES = (("laravel", "Laravel: PHP-FPM, composer, migrate, worker e SSR se servono"),
-              ("php", "PHP senza framework: PHP-FPM, composer se c'è composer.json"),
-              ("static", "file statici, anche con una build npm (Astro, Vite…)"),
-              ("nextjs", "Next.js: next start dietro nginx, su una porta locale"))
-# frontend: "" niente, "npm" npm ci e npm run build, "ssr" anche l'SSR di Inertia (solo Laravel)
+# The site types of the guided setup (+ on Sites): name and what it means (docs/site-config.md#site-types)
+SITE_TYPES = (("laravel", "Laravel: PHP-FPM, composer, migrate, workers and SSR if needed"),
+              ("php", "PHP without a framework: PHP-FPM, composer if there is a composer.json"),
+              ("static", "static files, also with an npm build (Astro, Vite…)"),
+              ("nextjs", "Next.js: next start behind nginx, on a local port"))
+# frontend: "" nothing, "npm" npm ci and npm run build, "ssr" also Inertia's SSR (Laravel only)
 FRONTENDS = ("", "npm", "ssr")
 
 
 def site_new_args(domain: str, kind: str, repo: str, branch: str = "", php: str = "", mysql: bool = False,
                   frontend: str = "", webroot: str = "", port: str = "") -> list[str]:
-    """Gli argomenti di orbit site new dalle risposte della procedura guidata; i vuoti restano ai default."""
+    """The orbit site new arguments from the guided setup's answers; empty ones keep the defaults."""
     args = ["site", "new", domain, "--type", kind, "--repo", repo]
     for flag, value in (("--branch", branch), ("--php", php), ("--webroot", webroot), ("--port", port)):
         if value:
@@ -175,43 +175,43 @@ def site_new_args(domain: str, kind: str, repo: str, branch: str = "", php: str 
 def human_uptime(seconds: int) -> str:
     days, rest = divmod(int(seconds), 86400)
     hours = rest // 3600
-    return f"{days} giorni, {hours} ore" if days else f"{hours} ore, {rest % 3600 // 60} minuti"
+    return f"{days} days, {hours} hours" if days else f"{hours} hours, {rest % 3600 // 60} minutes"
 
 
 def server_rows(status: dict | None) -> list[Row]:
     if status is None:
-        return [("stato", "in arrivo…", "dim")]
+        return [("status", "on its way…", "dim")]
     mem, disk = status["memory"], status["disk"]
     load = status["load"]
     rows: list[Row] = [
-        ("carico", f"{load[0]:.2f} {load[1]:.2f} {load[2]:.2f} su {status['cpus']} cpu", None),
-        ("memoria", f"{(mem['total'] - mem['available']) / 2**30:.1f} di {mem['total'] / 2**30:.1f}G usati", None),
-        ("disco", f"{disk['used'] / 2**30:.1f} di {disk['total'] / 2**30:.1f}G usati", None),
+        ("load", f"{load[0]:.2f} {load[1]:.2f} {load[2]:.2f} on {status['cpus']} cpu", None),
+        ("memory", f"{(mem['total'] - mem['available']) / 2**30:.1f} of {mem['total'] / 2**30:.1f}G used", None),
+        ("disk", f"{disk['used'] / 2**30:.1f} of {disk['total'] / 2**30:.1f}G used", None),
     ]
     system = status.get("system")
     if system:
-        rows += [("sistema", f"{system['os']} · kernel {system['kernel']}", None),
-                 ("acceso da", human_uptime(system["uptime"]), None),
-                 ("nome", f"{system['hostname']} · fuso {system['timezone'] or '?'}", None)]
-    rows += [("avviso", text, level) for text, level in alerts(status)]
+        rows += [("system", f"{system['os']} · kernel {system['kernel']}", None),
+                 ("up for", human_uptime(system["uptime"]), None),
+                 ("name", f"{system['hostname']} · timezone {system['timezone'] or '?'}", None)]
+    rows += [("warning", text, level) for text, level in alerts(status)]
     for p in status["programs"]:
-        rows.append(("processo", f"{p['name']} {p['state']}  {p.get('info', '')}",
-                     "ok" if p["state"] == "RUNNING" else "errore"))
+        rows.append(("program", f"{p['name']} {p['state']}  {p.get('info', '')}",
+                     "ok" if p["state"] == "RUNNING" else "error"))
     return rows
 
 
 def runtime_rows(kind: str, data) -> list[tuple[str, str, str]]:
-    """(versione per orbit <kind> remove, versione da mostrare, siti) da orbit <kind> list --json."""
+    """(version for orbit <kind> remove, version to show, sites) from orbit <kind> list --json."""
     def sites(v: dict) -> str:
-        return ", ".join(v["sites"]) if v["sites"] else "nessun sito"
+        return ", ".join(v["sites"]) if v["sites"] else "no site"
     if kind == "php":
         return [(v["version"], v["version"] + (" · cli" if v.get("cli") else ""), sites(v)) for v in data]
     if kind == "node":
         rows = [(v["major"], v["version"], sites(v)) for v in data["versions"]]
         if data.get("system"):
-            rows.append(("system", f"{data['system']} (NodeSource)", "i siti senza NODE"))
+            rows.append(("system", f"{data['system']} (NodeSource)", "the sites without NODE"))
         return rows
-    return [(v["version"], v["patch"], sites(v) + (f", {len(v['venvs'])} ambienti" if v["venvs"] else ""))
+    return [(v["version"], v["patch"], sites(v) + (f", {len(v['venvs'])} environments" if v["venvs"] else ""))
             for v in data["versions"]]
 
 
@@ -223,13 +223,13 @@ def human_size(n: float) -> str:
     return str(n)
 
 
-# --- git: le modifiche al repository e i siti che toccano ------------------------
+# --- git: the repository's changes and the sites they touch ------------------------
 
-# i file di un sito che si cambiano a mano (docs/site-config.md)
+# a site's files that are edited by hand (docs/site-config.md)
 SITE_FILES = ("site.env", "supervisor.conf", "cron", "nginx-extra.conf", "php.conf", "deploy.sh", "nginx.conf")
-# cambiano i file generati di tutti i siti
+# they change the generated files of all the sites
 ALL_SITES = ("templates/", "keys/", "server.env")
-STATUS = {"??": "nuovo", "A": "aggiunto", "M": "modificato", "D": "tolto", "R": "rinominato", "T": "cambiato"}
+STATUS = {"??": "new", "A": "added", "M": "modified", "D": "removed", "R": "renamed", "T": "changed"}
 
 
 def _git(*args: str) -> str:
@@ -240,7 +240,7 @@ def _git(*args: str) -> str:
 
 
 def parse_porcelain(text: str) -> list[dict]:
-    """git status --porcelain=v1: stato e percorso di ogni file (per i rinominati, quello nuovo)."""
+    """git status --porcelain=v1: status and path of each file (for renames, the new one)."""
     out = []
     for line in text.splitlines():
         if len(line) < 4:
@@ -249,7 +249,7 @@ def parse_porcelain(text: str) -> list[dict]:
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
         key = "??" if code == "??" else (code.strip() or "M")[0]
-        out.append({"code": code, "status": STATUS.get(key, "modificato"), "path": path.strip('"')})
+        out.append({"code": code, "status": STATUS.get(key, "modified"), "path": path.strip('"')})
     return out
 
 
@@ -259,8 +259,8 @@ def site_of(path: str, domains: list[str]) -> str | None:
 
 
 def affected_sites(paths: list[str], domains: list[str]) -> list[str]:
-    """I siti il cui plan può cambiare: sites/<d>/ tocca d; codice, modelli, chiavi e server.env tutti.
-    templates/site/ e i deploy.sh dei tipi (templates/types/<tipo>/deploy.sh) servono solo ai siti nuovi."""
+    """The sites whose plan may change: sites/<d>/ touches d; templates, keys and server.env all of them.
+    templates/site/ and the types' deploy.sh (templates/types/<type>/deploy.sh) are only used by new sites."""
     out: set[str] = set()
     for path in paths:
         if path.startswith("templates/site/") or (path.startswith("templates/types/") and path.endswith("/deploy.sh")):
@@ -306,7 +306,7 @@ def cache_path(host: str) -> str:
 
 
 def load_cache(host: str) -> tuple[dict, datetime.datetime | None]:
-    """I dati salvati dall'ultima sessione con questo server, e quando sono arrivati; ({}, None) se non ci sono."""
+    """The data saved by the last session with this server, and when it arrived; ({}, None) if there is none."""
     try:
         with open(cache_path(host)) as f:
             saved = json.load(f)
@@ -316,7 +316,7 @@ def load_cache(host: str) -> tuple[dict, datetime.datetime | None]:
 
 
 def save_cache(host: str, data: dict, when: datetime.datetime) -> None:
-    """Solo per l'utente (600): sono le stesse risposte --json dei comandi, senza valori dei .env."""
+    """Only for the user (600): they are the same --json answers of the commands, with no .env values."""
     os.makedirs(CACHE_DIR, mode=0o700, exist_ok=True)
     path = cache_path(host)
     tmp = f"{path}.tmp"
@@ -326,10 +326,10 @@ def save_cache(host: str, data: dict, when: datetime.datetime) -> None:
     os.replace(tmp, path)
 
 
-# --- sul terminale, fuori dalla dashboard -------------------------------------
+# --- on the terminal, outside the dashboard -------------------------------------
 
 def editor_cmd(environ=None) -> list[str]:
-    """$VISUAL o $EDITOR, altrimenti nano (o vi); --wait agli editor grafici."""
+    """$VISUAL or $EDITOR, otherwise nano (or vi); --wait for graphical editors."""
     environ = os.environ if environ is None else environ
     cmd = shlex.split(environ.get("VISUAL") or environ.get("EDITOR") or "")
     if not cmd:
@@ -340,8 +340,8 @@ def editor_cmd(environ=None) -> list[str]:
 
 
 def yes(question: str, default: bool = False) -> bool:
-    answer = input(f"{question} [{'S/n' if default else 's/N'}] ").strip().lower()
-    return default if not answer else answer in ("s", "si", "sì", "y", "yes")
+    answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return default if not answer else answer in ("y", "yes")
 
 
 def orbit(*args: str) -> int:
@@ -354,66 +354,66 @@ def orbit(*args: str) -> int:
 
 def pause() -> None:
     try:
-        input("\n— invio per tornare a orbit —")
+        input("\n— enter to go back to orbit —")
     except (EOFError, KeyboardInterrupt):
         pass
 
 
 def optimize(domain: str) -> None:
-    """Dopo una modifica al .env: optimize per Laravel, il riavvio per Next.js (Site.env_reload)."""
+    """After a change to the .env: optimize for Laravel, a restart for Next.js (Site.env_reload)."""
     todo = load_site(domain).env_reload()
-    if todo and yes(f"\nLancio {todo[0]}?", default=True):
+    if todo and yes(f"\nRun {todo[0]}?", default=True):
         orbit(*todo[1])
 
 
 def env_push(domain: str) -> bool:
-    """orbit env push (mostra i nomi cambiati e chiede conferma), poi optimize e la copia via dal Mac."""
+    """orbit env push (shows the changed names and asks for confirmation), then optimize and the local copy removed."""
     rel = os.path.relpath(envfile.paths(domain)[0], PROJECT)
-    if orbit("env", "push", domain) != 0 or envfile.state(domain) == "modificato":
-        print(f"\nle modifiche restano in {rel}")
+    if orbit("env", "push", domain) != 0 or envfile.state(domain) == "modified":
+        print(f"\nthe changes stay in {rel}")
         return False
     optimize(domain)
-    if yes(f"Tolgo {rel} dal Mac? L'originale resta sul server e nei backup.", default=True):
+    if yes(f"Remove {rel} from this computer? The original stays on the server and in the backups.", default=True):
         envfile.remove_local(domain)
-        print(f"tolto {rel}")
+        print(f"removed {rel}")
     return True
 
 
 def env_edit(domain: str) -> None:
-    """Scarica (se non ci sono modifiche da mandare), apre l'editor, manda. I valori li vede solo l'editor."""
+    """Downloads (if there are no changes to send), opens the editor, sends. Only the editor sees the values."""
     local = envfile.paths(domain)[0]
     rel = os.path.relpath(local, PROJECT)
-    if envfile.state(domain) == "modificato":
-        print(f"\n{rel} ha già modifiche non mandate: riparto da quelle.")
-    elif orbit("env", "pull", domain) != 0:  # anche se c'è: una copia vecchia push la rifiuterebbe
+    if envfile.state(domain) == "modified":
+        print(f"\n{rel} already has unsent changes: starting from those.")
+    elif orbit("env", "pull", domain) != 0:  # even if it exists: push would reject an old copy
         return
     editor = editor_cmd()
     print(f"\n$ {shlex.join([*editor, rel])}", flush=True)
     try:
         code = subprocess.call([*editor, local])
     except FileNotFoundError:
-        print(f"editor {editor[0]} non trovato: imposta EDITOR, per esempio export EDITOR=vim")
+        print(f"editor {editor[0]} not found: set EDITOR, for example export EDITOR=vim")
         return
     if code != 0:
-        print(f"l'editor è uscito con il codice {code}: non mando niente, il file resta in {rel}")
+        print(f"the editor exited with code {code}: nothing sent, the file stays in {rel}")
         return
-    if envfile.state(domain) != "modificato":
-        print("nessuna modifica")
-        if yes(f"Tolgo {rel} dal Mac?", default=True):
+    if envfile.state(domain) != "modified":
+        print("no changes")
+        if yes(f"Remove {rel} from this computer?", default=True):
             envfile.remove_local(domain)
         return
     env_push(domain)
 
 
-# --- avvio ------------------------------------------------------------------
+# --- startup ----------------------------------------------------------------
 
 def run() -> int:
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise SrvError("orbit ui è interattivo: serve un terminale", "negli script: orbit status|sites|doctor --json")
+        raise SrvError("orbit ui is interactive: it needs a terminal", "in scripts: orbit status|sites|doctor --json")
     try:
         import textual  # noqa: F401
     except ImportError:
-        raise SrvError("orbit ui usa Textual, che non è installato",
-                       "pipx install --force 'orbitctl[ui]', oppure pip install 'orbitctl[ui]'") from None
+        raise SrvError("orbit ui uses Textual, which is not installed",
+                       "pipx install --force 'orbitctl[ui]', or pip install 'orbitctl[ui]'") from None
     from . import tui
     return tui.main()

@@ -1,12 +1,12 @@
-"""OPcache di PHP-FPM: quanto è pieno, e le impostazioni di orbit. Gira sul server, come root.
+"""PHP-FPM's OPcache: how full it is, and orbit's settings. Runs on the server, as root.
 
-OPcache tiene in memoria i file PHP già compilati. La memoria è una per versione di PHP: tutti i
-pool di quella versione (tutti i siti con PHP=8.4) la dividono. Se si riempie, PHP la svuota e
-ricompila tutto da capo (oom_restarts): i siti rallentano per un momento.
+OPcache keeps compiled PHP files in memory. There is one memory per PHP version: all the pools
+of that version (all the sites with PHP=8.4) share it. When it fills up, PHP empties it and
+recompiles everything from scratch (oom_restarts): the sites slow down for a moment.
 
-Lo stato si legge solo da dentro PHP-FPM (opcache_get_status): orbit chiede uno script piccolo al
-pool generico www della versione, sul suo socket, con il protocollo FastCGI. Lo script è in
-/usr/local/lib/orbit, fuori dalle cartelle dei siti: dal web non si raggiunge. docs/runtimes.md"""
+The state can only be read from inside PHP-FPM (opcache_get_status): orbit requests a small script
+from the version's generic www pool, on its socket, with the FastCGI protocol. The script is in
+/usr/local/lib/orbit, outside the sites' folders: it cannot be reached from the web. docs/runtimes.md"""
 from __future__ import annotations
 
 import json
@@ -17,8 +17,8 @@ import struct
 SCRIPT_DIR = "/usr/local/lib/orbit"
 SCRIPT = f"{SCRIPT_DIR}/opcache-status.php"
 SCRIPT_TEXT = """<?php
-// Scritto da orbit (orbitctl/opcache.py): lo stato di OPcache per orbit doctor e orbit php list.
-// Lo chiede solo orbit, sul socket del pool www; non è in nessuna cartella dei siti.
+// Written by orbit (orbitctl/opcache.py): the OPcache state for orbit doctor and orbit php list.
+// Only orbit requests it, on the www pool's socket; it is not in any site's folder.
 header('Content-Type: application/json');
 $status = function_exists('opcache_get_status') ? opcache_get_status(false) : false;
 $config = function_exists('opcache_get_configuration') ? opcache_get_configuration() : false;
@@ -51,7 +51,7 @@ def _pair(name: str, value: str) -> bytes:
 
 
 def fastcgi(sock_path: str, script: str, timeout: float = 5) -> bytes:
-    """Una richiesta GET a PHP-FPM; il corpo della risposta, senza intestazioni."""
+    """A GET request to PHP-FPM; the response body, without headers."""
     params = b"".join(_pair(k, v) for k, v in {
         "SCRIPT_FILENAME": script, "SCRIPT_NAME": "/" + os.path.basename(script), "REQUEST_METHOD": "GET",
         "SERVER_PROTOCOL": "HTTP/1.1", "GATEWAY_INTERFACE": "CGI/1.1", "QUERY_STRING": "",
@@ -82,11 +82,11 @@ def fastcgi(sock_path: str, script: str, timeout: float = 5) -> bytes:
 
 
 def socket_path(version: str) -> str:
-    return f"/run/php/php{version}-fpm.sock"  # il pool www di Ubuntu (bootstrap.sh lo lascia, in ondemand)
+    return f"/run/php/php{version}-fpm.sock"  # Ubuntu's www pool (bootstrap.sh keeps it, in ondemand)
 
 
 def status(version: str) -> dict | None:
-    """Lo stato in breve; None se il pool www non risponde o OPcache è spento."""
+    """The state in short; None if the www pool does not answer or OPcache is off."""
     try:
         _ensure_script()
         data = json.loads(fastcgi(socket_path(version), SCRIPT))
@@ -122,21 +122,21 @@ def summary(data: dict) -> dict | None:
 
 
 def problems(s: dict) -> list[str]:
-    """Quello che va sistemato: la memoria o le chiavi quasi finite, o già svuotate per mancanza di spazio."""
+    """What needs fixing: memory or keys almost used up, or already emptied for lack of space."""
     out = []
     if s["oom_restarts"] or s["hash_restarts"]:
-        out.append(f"svuotata {s['oom_restarts'] + s['hash_restarts']} volte per mancanza di spazio")
+        out.append(f"emptied {s['oom_restarts'] + s['hash_restarts']} times for lack of space")
     if s["memory_used"] + s["memory_wasted"] > 0.9 * s["memory_total"]:
-        out.append("memoria quasi piena")
+        out.append("memory almost full")
     if s["keys"] > 0.9 * s["max_keys"]:
-        out.append("file quasi al massimo")
+        out.append("files almost at the limit")
     if s["strings_total"] and s["strings_used"] > 0.9 * s["strings_total"]:
-        out.append("buffer delle stringhe quasi pieno")
+        out.append("string buffer almost full")
     return out
 
 
 def describe(s: dict) -> str:
     mb = 1024 * 1024
-    strings = (f", stringhe {s['strings_used'] // mb}/{s['strings_total'] // mb} MB" if s["strings_total"] else "")
-    return (f"memoria {s['memory_used'] // mb}/{s['memory_total'] // mb} MB, file {s['scripts']} "
-            f"(chiavi {s['keys']}/{s['max_keys']}){strings}, hit {s['hit_rate']}%")
+    strings = (f", strings {s['strings_used'] // mb}/{s['strings_total'] // mb} MB" if s["strings_total"] else "")
+    return (f"memory {s['memory_used'] // mb}/{s['memory_total'] // mb} MB, files {s['scripts']} "
+            f"(keys {s['keys']}/{s['max_keys']}){strings}, hit {s['hit_rate']}%")

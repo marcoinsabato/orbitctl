@@ -3,7 +3,7 @@
 Run your own web server like a hosting panel, with every change in git.
 
 > Work in progress: the code is being prepared for its first public release.
-> Messages and docs are still partly in Italian.
+> The documentation is still being written.
 
 `orbit` manages one Ubuntu 24.04 server and the sites on it (Laravel, plain PHP,
 static, Next.js): nginx, PHP-FPM pools, supervisor workers, cron, certificates,

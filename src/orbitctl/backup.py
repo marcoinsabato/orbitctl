@@ -1,8 +1,8 @@
-"""Backup dei siti con restic su uno storage S3 (DigitalOcean Spaces). Gira sul server, come root.
+"""Site backups with restic on S3 storage (for example DigitalOcean Spaces). Runs on the server, as root.
 
-Per ogni sito uno snapshot con il tag site:<dominio>: .env, database (dump MySQL o copia
-coerente di SQLite) e storage/app. Il codice no: è su GitHub. Credenziali e password del
-repository restic stanno in /etc/srv/backup.env (root, 600) e non passano dal terminale."""
+For each site a snapshot tagged site:<domain>: .env, database (MySQL dump or consistent
+SQLite copy) and storage/app. Not the code: that is on GitHub. Credentials and the restic
+repository password live in /etc/srv/backup.env (root, 600) and never pass through the terminal."""
 from __future__ import annotations
 
 import datetime
@@ -32,7 +32,7 @@ def configured() -> bool:
 
 def _env() -> dict:
     if not configured():
-        raise SrvError("i backup non sono configurati", "dal Mac: orbit backup init <repository>")
+        raise SrvError("backups are not configured", "from your computer: orbit backup init <repository>")
     env = dict(os.environ)
     for line in read(CONFIG).splitlines():
         if "=" in line and not line.startswith("#"):
@@ -44,7 +44,7 @@ def _env() -> dict:
 def _restic(args: list[str], env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
     env = env or _env()
     if not shutil.which("restic"):
-        raise SrvError("restic non è installato", "rilancia bootstrap.sh, oppure orbit backup init")
+        raise SrvError("restic is not installed", "run bootstrap.sh again, or orbit backup init")
     r = subprocess.run(["restic", *args], capture_output=True, text=True, env=env)
     if check and r.returncode != 0:
         raise SrvError(f"restic {args[0]}: {(r.stderr or r.stdout).strip().splitlines()[-1:]}")
@@ -58,24 +58,24 @@ def _tag(site: Site) -> str:
 # --- init -------------------------------------------------------------------
 
 def init(repository: str, secrets: dict) -> str:
-    """Scrive la configurazione, crea il repository se non c'è, mette il cron notturno."""
+    """Writes the configuration, creates the repository if missing, installs the nightly cron."""
     if not repository.startswith("s3:"):
-        raise SrvError(f"repository non valido: {repository}",
-                       "per esempio s3:https://fra1.digitaloceanspaces.com/<bucket>/srv")
+        raise SrvError(f"invalid repository: {repository}",
+                       "for example s3:https://fra1.digitaloceanspaces.com/<bucket>/srv")
     for key in ("key_id", "secret", "password"):
         if not secrets.get(key):
-            raise SrvError(f"manca {key}")
+            raise SrvError(f"missing {key}")
     if not shutil.which("restic"):
         r = subprocess.run(["apt-get", "-y", "install", "restic"], capture_output=True, text=True,
                            env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
         if r.returncode != 0:
-            raise SrvError(f"apt-get install restic fallito: {r.stderr.strip()}")
+            raise SrvError(f"apt-get install restic failed: {r.stderr.strip()}")
     os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
     values = dict(zip(_KEYS, (repository, secrets["password"], secrets["key_id"], secrets["secret"])))
     tmp = f"{CONFIG}.srv-tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        f.write("# Scritto da srv backup init. Senza RESTIC_PASSWORD i backup non si leggono più.\n")
+        f.write("# Written by orbit backup init. Without RESTIC_PASSWORD the backups can no longer be read.\n")
         f.write("".join(f"{k}={v}\n" for k, v in values.items()))
     os.replace(tmp, CONFIG)
 
@@ -84,15 +84,15 @@ def init(repository: str, secrets: dict) -> str:
     if not exists:
         _restic(["init"], env)
     with open(CRON, "w") as f:
-        f.write("# Backup notturno dei siti (srv backup run --all), scritto da srv backup init\n"
+        f.write("# Nightly backup of the sites (orbit backup run --all), written by orbit backup init\n"
                 f"30 3 * * * root /usr/local/bin/srv backup run --all >> {LOG} 2>&1\n")
-    return "esistente" if exists else "creato"
+    return "existing" if exists else "created"
 
 
 # --- run --------------------------------------------------------------------
 
 def _stage(site: Site, staging: str) -> list[str]:
-    """I dati del sito in una cartella temporanea, coerenti; restituisce cosa c'è."""
+    """The site's data in a temporary folder, consistent; returns what is there."""
     from . import db
 
     got = []
@@ -150,14 +150,14 @@ def _save(site: Site, result: dict) -> None:
 
 
 def run(domains: list[str]) -> list[tuple[str, dict | str]]:
-    """Un sito dopo l'altro: un errore su un sito non ferma gli altri."""
+    """One site after the other: an error on one site does not stop the others."""
     out = []
     for domain in domains:
         site = load_site(domain)
         try:
             pwd.getpwnam(site.user)
         except KeyError:
-            continue  # non ancora creato sul server
+            continue  # not created on the server yet
         try:
             result = run_site(site)
         except (SrvError, OSError, sqlite3.Error) as e:
@@ -168,7 +168,7 @@ def run(domains: list[str]) -> list[tuple[str, dict | str]]:
             continue
         _save(site, result)
         out.append((domain, result))
-    # una volta per lancio: toglie dal repository i dati che nessuno snapshot usa più
+    # once per run: removes from the repository the data no snapshot uses anymore
     _restic(["prune"], check=False)
     return out
 
@@ -181,11 +181,11 @@ def snapshots(site: Site) -> list[dict]:
 
 
 def restore(site: Site, snapshot: str) -> dict:
-    """Rimette .env, database e storage/app del sito da uno snapshot. Prima un backup di adesso."""
+    """Restores the site's .env, database and storage/app from a snapshot. First a backup of now."""
     from . import db
 
     if snapshot != "latest" and not any(s["id"] == snapshot for s in snapshots(site)):
-        raise SrvError(f"lo snapshot {snapshot} non è di {site.domain}", f"orbit backup list {site.domain}")
+        raise SrvError(f"snapshot {snapshot} is not from {site.domain}", f"orbit backup list {site.domain}")
     before = run_site(site)
     _save(site, before)
     user = pwd.getpwnam(site.user)
@@ -226,7 +226,7 @@ def check() -> str:
 
 
 def status() -> dict:
-    """Configurazione (senza chiavi né password), orario, conservazione, ultimo backup di ogni sito."""
+    """Configuration (no keys or passwords), schedule, retention, latest backup of each site."""
     from . import crons
 
     repository = None

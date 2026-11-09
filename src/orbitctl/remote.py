@@ -1,4 +1,4 @@
-"""Dal Mac al server: spedisce il progetto e il pacchetto orbitctl (tar via ssh) e richiama orbit --local sul server."""
+"""From your computer to the server: ships the project and the orbitctl package (tar over ssh) and calls orbit --local on the server."""
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +16,7 @@ REMOTE_ROOT = "/root/server"
 
 HASH_FILE = ".srv-hash"
 
-# Sostituisce /root/server per intero, sotto lo stesso lock di apply.
+# Replaces /root/server as a whole, under the same lock as apply.
 _RECEIVE = f"""set -e
 exec 9>/var/lock/srv.lock
 flock 9
@@ -26,16 +26,16 @@ rm -rf /root/.srv-old
 if [ -d {REMOTE_ROOT} ]; then mv {REMOTE_ROOT} /root/.srv-old; fi
 mv "$new" {REMOTE_ROOT}
 rm -rf /root/.srv-old
-# orbit nel PATH anche sui server installati quando si chiamava srv (srv resta, per i cron)
+# orbit in the PATH also on servers installed when it was called srv (srv stays, for the crons)
 if [ -e /etc/srv-server ]; then ln -sfn {REMOTE_ROOT}/orbit /usr/local/bin/orbit; fi
 """
 
-# I percorsi del progetto che vanno sul server: apply rifiuta di partire se hanno modifiche non in commit.
+# The project paths that go to the server: apply refuses to start if they have uncommitted changes.
 SERVER_PATHS = ("sites", "templates", "keys", "server.env")
 
-# Sul server il pacchetto sta accanto al progetto, in /root/server/orbitctl; orbit lo lancia da lì.
+# On the server the package sits next to the project, in /root/server/orbitctl; orbit runs it from there.
 LAUNCHER = b"""#!/usr/bin/env python3
-\"\"\"orbit sul server: il pacchetto orbitctl spedito qui accanto, il progetto e' questa cartella.\"\"\"
+\"\"\"orbit on the server: the orbitctl package shipped next to this file, the project is this folder.\"\"\"
 import os
 import sys
 
@@ -46,7 +46,7 @@ from orbitctl.cli import main  # noqa: E402
 
 sys.exit(main(sys.argv[1:]))
 """
-# il vecchio nome, per i cron scritti prima di orbit (/usr/local/bin/srv)
+# the old name, for crons written before orbit (/usr/local/bin/srv)
 LEGACY_LAUNCHER = b"""#!/usr/bin/env python3
 import os
 import sys
@@ -64,7 +64,7 @@ def _git(*args: str, cwd: str = PROJECT) -> str:
 
 
 def _engine_in_git() -> bool:
-    """orbitctl installato da una copia in git (pip install -e): le sue modifiche contano come quelle del progetto."""
+    """orbitctl installed from a git checkout (pip install -e): its changes count like the project's."""
     return subprocess.run(["git", "-C", ENGINE, "rev-parse"], capture_output=True).returncode == 0
 
 
@@ -106,13 +106,13 @@ def _engine_files() -> list[tuple[str, int, bytes]]:
 
 
 def shipped(name: str) -> bool:
-    """I .env scaricati da orbit env pull restano sul Mac, anche se il .gitignore non li coprisse."""
+    """The .env files downloaded by orbit env pull stay on your computer, even if .gitignore did not cover them."""
     return os.path.basename(name) not in (".env", ".env.pulled")
 
 
 def _archive() -> tuple[bytes, str]:
-    """Il progetto (i SERVER_PATHS: file in git e nuovi non ignorati) e il pacchetto orbitctl, con root come
-    proprietario, e la loro impronta: sha256 di nomi, permessi e contenuti, scritta anche nel pacchetto (HASH_FILE)."""
+    """The project (the SERVER_PATHS: files in git and new ones not ignored) and the orbitctl package, owned by
+    root, and their fingerprint: sha256 of names, modes and contents, also written into the archive (HASH_FILE)."""
     names = [n for n in _git("ls-files", "-z", "-co", "--exclude-standard", "--", *SERVER_PATHS).split("\0") if n]
     files: list[tuple[str, int, bytes]] = []
     for name in sorted(set(names)):
@@ -149,7 +149,7 @@ def ssh_cmd(server: dict, tty: bool = False) -> list[str]:
 
 
 def ssh_env() -> dict:
-    # ssh inoltra LANG e LC_*: quelli del Mac (LC_CTYPE=UTF-8) sul server non esistono
+    # ssh forwards LANG and LC_*: your computer's (LC_CTYPE=UTF-8) do not exist on the server
     env = {k: v for k, v in os.environ.items() if not k.startswith("LC_")}
     env["LANG"] = env["LC_ALL"] = "C.UTF-8"
     return env
@@ -162,15 +162,15 @@ def remote_fingerprint(server: dict) -> str | None:
 
 
 def ship(server: dict) -> None:
-    """Il repository in /root/server. Prima chiede l'impronta di quello che c'è (una richiesta corta sulla
-    connessione già aperta): se è la stessa non spedisce niente, perché il pacchetto è il tempo lungo."""
+    """The archive in /root/server. First asks for the fingerprint of what is there (a short request on the
+    already open connection): if it is the same nothing is shipped, because the archive is the slow part."""
     data, fingerprint = _archive()
     if remote_fingerprint(server) == fingerprint:
         return
     r = subprocess.run(ssh_cmd(server) + [_RECEIVE], input=data, capture_output=True, env=ssh_env())
     if r.returncode != 0:
-        raise SrvError(f"spedizione al server {server['HOST']} fallita: {r.stderr.decode().strip()}",
-                       f"prova: ssh {server['SSH_USER']}@{server['HOST']}")
+        raise SrvError(f"shipping to server {server['HOST']} failed: {r.stderr.decode().strip()}",
+                       f"try: ssh {server['SSH_USER']}@{server['HOST']}")
 
 
 def _srv(args: list[str]) -> str:
@@ -179,7 +179,7 @@ def _srv(args: list[str]) -> str:
 
 def run(server: dict, args: list[str], tty: bool = False, stdin: bytes | None = None,
         stdin_file=None, stdout_file=None) -> int:
-    """stdin: dati da mandare; stdin_file e stdout_file: file aperti in binario, letti o scritti in streaming."""
+    """stdin: data to send; stdin_file and stdout_file: files open in binary mode, read or written as streams."""
     cmd = ssh_cmd(server, tty) + [_srv(args)]
     if stdin is not None:
         return subprocess.run(cmd, input=stdin, stdout=stdout_file, env=ssh_env()).returncode
@@ -187,16 +187,16 @@ def run(server: dict, args: list[str], tty: bool = False, stdin: bytes | None = 
 
 
 def capture(server: dict, args: list[str], stdin: bytes | None = None, binary: bool = False) -> str | bytes:
-    """Come run, ma restituisce lo stdout (binary: i byte così come sono); stderr resta sul terminale."""
+    """Like run, but returns stdout (binary: the bytes as they are); stderr stays on the terminal."""
     r = subprocess.run(ssh_cmd(server) + [_srv(args)], input=stdin, stdout=subprocess.PIPE, env=ssh_env())
     if r.returncode != 0:
-        raise SrvError(f"orbit {' '.join(args)} sul server è fallito (codice {r.returncode})")
+        raise SrvError(f"orbit {' '.join(args)} failed on the server (code {r.returncode})")
     return r.stdout if binary else r.stdout.decode()
 
 
 def pipe(source: list[str], source_stdin: bytes, server: dict, args: list[str]) -> int:
-    """L'output di un comando (per esempio ssh verso il vecchio server) diventa lo stdin di orbit sul server.
-    I dati passano dal Mac senza essere scritti su disco né mostrati."""
+    """The output of a command (for example ssh to the old server) becomes the stdin of orbit on the server.
+    The data passes through your computer without being written to disk or shown."""
     src = subprocess.Popen(source, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ssh_env())
     dst = subprocess.Popen(ssh_cmd(server) + [_srv(args)], stdin=src.stdout, env=ssh_env())
     src.stdout.close()
@@ -204,5 +204,5 @@ def pipe(source: list[str], source_stdin: bytes, server: dict, args: list[str]) 
     src.stdin.close()
     dst_code, src_code = dst.wait(), src.wait()
     if src_code != 0:
-        raise SrvError(f"lettura dal vecchio server fallita (codice {src_code})")
+        raise SrvError(f"reading from the old server failed (code {src_code})")
     return dst_code

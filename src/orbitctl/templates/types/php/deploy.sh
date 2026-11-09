@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Deploy di ${DOMAIN}. Lo lancia GitHub Actions al push, o orbit deploy.
-# Le variabili di site.env (DOMAIN, BRANCH, PHP) le riempie orbit apply.
+# Deploy of ${DOMAIN}. GitHub Actions runs it on push, or orbit deploy.
+# orbit apply fills in the site.env variables (DOMAIN, BRANCH, PHP).
 set -euo pipefail
-# node, npm e python della versione del sito (NODE e PYTHON in site.env), messi lì da orbit apply
+# node, npm and python of the site's version (NODE and PYTHON in site.env), put there by orbit apply
 export PATH="$HOME/bin:$PATH"
 cd ~/${DOMAIN}
 
@@ -14,6 +14,6 @@ fi
 npm ci
 npm run build
 # [/npm]
-# OPcache tiene in memoria i file PHP: dopo il pull li rilegge da solo (validate_timestamps)
+# OPcache keeps the PHP files in memory: after the pull it rereads them by itself (validate_timestamps)
 
 echo "${DOMAIN}: deploy fatto."

@@ -1,7 +1,7 @@
-"""orbit service: i servizi di sistema del server (systemd) e i worker dei siti (supervisor).
+"""orbit service: the server's system services (systemd) and the sites' workers (supervisor).
 
-Gira sul server, come root. Solo i servizi di questo elenco, non un'unità qualunque: nginx e
-PHP-FPM passano prima dal controllo della configurazione, ssh non si riavvia da qui.
+Runs on the server, as root. Only the services in this list, not any unit: nginx and
+PHP-FPM go through the configuration test first, ssh is not restarted from here.
 """
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import subprocess
 
 from .config import SrvError, list_domains, load_site
 
-# nome, descrizione, reload possibile, restart possibile
+# name, description, reload allowed, restart allowed
 _BASE = (
     ("nginx", "web server", True, True),
-    ("supervisor", "worker dei siti", False, True),
+    ("supervisor", "site workers", False, True),
     ("cron", "cron", False, True),
-    ("fail2ban", "blocco dei tentativi su ssh", True, True),
-    ("ssh", "accesso ssh", True, False),  # restart: se va male si resta fuori dal server
-    ("unattended-upgrades", "aggiornamenti automatici", False, True),
+    ("fail2ban", "blocks ssh brute force", True, True),
+    ("ssh", "ssh access", True, False),  # restart: if it goes wrong you are locked out of the server
+    ("unattended-upgrades", "automatic updates", False, True),
 )
 
 
@@ -36,7 +36,7 @@ def _exists(unit: str) -> bool:
 
 
 def known() -> dict[str, dict]:
-    """I servizi che orbit mostra e sa riavviare, con il controllo da fare prima."""
+    """The services orbit shows and can restart, with the check to run first."""
     out = {}
     for name, what, reload, restart in _BASE:
         out[name] = {"description": what, "reload": reload, "restart": restart,
@@ -53,7 +53,7 @@ def parse_show(text: str) -> dict[str, str]:
 
 
 def _since(value: str) -> str | None:
-    # systemctl show --timestamp=unix: "@1730886000"; vuoto se il servizio non è mai partito
+    # systemctl show --timestamp=unix: "@1730886000"; empty if the service never started
     if not value.startswith("@"):
         return None
     return datetime.datetime.fromtimestamp(int(value[1:]), datetime.timezone.utc).astimezone().isoformat()
@@ -95,30 +95,30 @@ def services() -> dict:
 
 
 def act(name: str, action: str) -> str:
-    """reload o restart di un servizio dell'elenco, dopo il controllo della configurazione."""
+    """reload or restart of a listed service, after the configuration test."""
     units = known()
     unit = units.get(name)
     if unit is None:
-        raise SrvError(f"servizio sconosciuto: {name}", f"servizi: {', '.join(units)}")
+        raise SrvError(f"unknown service: {name}", f"services: {', '.join(units)}")
     if action == "reload" and not unit["reload"]:
-        raise SrvError(f"{name} non ha reload", f"orbit service restart {name}")
+        raise SrvError(f"{name} has no reload", f"orbit service restart {name}")
     if action == "restart" and not unit["restart"]:
-        raise SrvError(f"{name} non si riavvia da orbit: se va male si resta fuori dal server",
-                       f"orbit service reload {name}, oppure dalla console di Hetzner")
+        raise SrvError(f"orbit does not restart {name}: if it goes wrong you are locked out of the server",
+                       f"orbit service reload {name}, or from your provider's console")
     if unit["test"]:
         r = _run(unit["test"])
         if r.returncode != 0:
             last = (r.stderr or r.stdout).strip().splitlines()[-3:]
-            raise SrvError(f"{' '.join(unit['test'])} fallito: {' / '.join(last)}", "correggi la configurazione, poi riprova")
+            raise SrvError(f"{' '.join(unit['test'])} failed: {' / '.join(last)}", "fix the configuration, then try again")
     r = _run(["systemctl", action, name])
     if r.returncode != 0:
-        raise SrvError(f"systemctl {action} {name} fallito: {r.stderr.strip()}", f"orbit service logs {name}")
+        raise SrvError(f"systemctl {action} {name} failed: {r.stderr.strip()}", f"orbit service logs {name}")
     return name
 
 
 def logs(name: str, lines: int, follow: bool) -> None:
     units = known()
     if name not in units:
-        raise SrvError(f"servizio sconosciuto: {name}", f"servizi: {', '.join(units)}")
+        raise SrvError(f"unknown service: {name}", f"services: {', '.join(units)}")
     os.execvp("journalctl", ["journalctl", "-u", name, "-n", str(lines), "--no-pager", "-o", "short-iso",
                              *(["-f"] if follow else [])])

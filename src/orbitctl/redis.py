@@ -1,9 +1,9 @@
-"""orbit redis: un Redis per sito, per code, cache e sessioni. Gira sul server, come root.
+"""orbit redis: one Redis per site, for queues, cache and sessions. Runs on the server, as root.
 
-Il pacchetto redis-server di Ubuntu dà il programma; il suo servizio (un Redis su 127.0.0.1:6379,
-uguale per tutti) resta spento e mascherato: ogni utente del server ci entrerebbe. Ogni sito con
-REDIS=on in site.env ha invece il suo Redis, avviato da supervisor come utente del sito, con il
-socket in ~/.redis: lo scrive orbit apply (resources.py, templates/redis.conf). docs/redis.md."""
+Ubuntu's redis-server package provides the program; its service (one Redis on 127.0.0.1:6379,
+shared by everyone) stays stopped and masked: every user on the server could get in. Each site with
+REDIS=on in site.env has its own Redis instead, started by supervisor as the site's user, with the
+socket in ~/.redis: orbit apply writes it (resources.py, templates/redis.conf). docs/redis.md."""
 from __future__ import annotations
 
 import os
@@ -13,9 +13,9 @@ from .config import SrvError, list_domains, load_site
 from .resources import REDIS_SERVER
 
 SYSTEM_UNIT = "redis-server.service"
-# senza, il salvataggio in background di Redis (fork) può fallire: lo chiede Redis stesso all'avvio
+# without it, Redis's background save (fork) can fail: Redis itself asks for it at startup
 SYSCTL = "/etc/sysctl.d/90-srv-redis.conf"
-SYSCTL_TEXT = "# Scritto da orbit redis install (docs/redis.md)\nvm.overcommit_memory = 1\n"
+SYSCTL_TEXT = "# Written by orbit redis install (docs/redis.md)\nvm.overcommit_memory = 1\n"
 _APT_ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 
 
@@ -32,7 +32,7 @@ def version() -> str | None:
 
 
 def system_state() -> str:
-    """Lo stato del Redis di sistema: masked, inactive, active..."""
+    """The state of the system Redis: masked, inactive, active..."""
     r = subprocess.run(["systemctl", "is-enabled", SYSTEM_UNIT], capture_output=True, text=True)
     if r.stdout.strip() == "masked":
         return "masked"
@@ -41,31 +41,31 @@ def system_state() -> str:
 
 
 def install() -> bool:
-    """Pacchetto redis-server, servizio di sistema spento e mascherato. False se c'era già (e lo sistema)."""
+    """The redis-server package, system service stopped and masked. False if it was already there (and fixes it)."""
     present = installed()
     if not present:
         for cmd, what in ((["apt-get", "update"], "apt-get update"),
-                          (["apt-get", "-y", "install", "redis-server"], "installazione di redis-server")):
+                          (["apt-get", "-y", "install", "redis-server"], "redis-server installation")):
             r = subprocess.run(cmd, capture_output=True, text=True, env=_APT_ENV)
             if r.returncode != 0:
                 last = (r.stderr or r.stdout).strip().splitlines()[-3:]
-                raise SrvError(f"{what} fallito: {' / '.join(last) or f'codice {r.returncode}'}")
+                raise SrvError(f"{what} failed: {' / '.join(last) or f'code {r.returncode}'}")
     if not os.path.isfile(SYSCTL) or open(SYSCTL).read() != SYSCTL_TEXT:
         with open(SYSCTL, "w") as f:
             f.write(SYSCTL_TEXT)
         r = subprocess.run(["sysctl", "-p", SYSCTL], capture_output=True, text=True)
         if r.returncode != 0:
-            raise SrvError(f"sysctl -p {SYSCTL} fallito: {r.stderr.strip()}")
+            raise SrvError(f"sysctl -p {SYSCTL} failed: {r.stderr.strip()}")
     if system_state() != "masked":
         subprocess.run(["systemctl", "disable", "--now", SYSTEM_UNIT], capture_output=True, text=True)
         r = subprocess.run(["systemctl", "mask", SYSTEM_UNIT], capture_output=True, text=True)
         if r.returncode != 0:
-            raise SrvError(f"systemctl mask {SYSTEM_UNIT} fallito: {r.stderr.strip()}")
+            raise SrvError(f"systemctl mask {SYSTEM_UNIT} failed: {r.stderr.strip()}")
     return not present
 
 
 def info(socket: str) -> dict | None:
-    """INFO di un Redis dal suo socket (root entra anche con il socket a 700); None se non risponde."""
+    """INFO of a Redis from its socket (root gets in even with the socket at 700); None if it does not answer."""
     try:
         r = subprocess.run(["redis-cli", "-s", socket, "info"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):

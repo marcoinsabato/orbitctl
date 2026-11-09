@@ -1,6 +1,6 @@
-"""Il vecchio server (Ploi), dal Mac: inventario dei siti, conversione di worker e cron nel
-formato di sites/<dominio>/, esportazione dei dati. Sul vecchio server gira Python con
-old_inspect.py e old_export.py, mandati via ssh: lì orbit non c'è."""
+"""The old server (Ploi), from your computer: inventory of the sites, conversion of workers and crons
+into the sites/<domain>/ format, data export. On the old server Python runs old_inspect.py and
+old_export.py, sent over ssh: orbit is not installed there."""
 from __future__ import annotations
 
 import json
@@ -18,8 +18,8 @@ _HERE = ENGINE
 def server() -> dict:
     env = load_server()
     if not env.get("OLD_HOST"):
-        raise SrvError("server.env: manca OLD_HOST, l'indirizzo del vecchio server",
-                       "aggiungi OLD_HOST=<ip> (e OLD_SSH_USER, default root)")
+        raise SrvError("server.env: OLD_HOST is missing, the old server's address",
+                       "add OLD_HOST=<ip> (and OLD_SSH_USER, default root)")
     return {"HOST": env["OLD_HOST"], "SSH_USER": env.get("OLD_SSH_USER") or "root"}
 
 
@@ -33,15 +33,15 @@ def inspect(domains: list[str] | None = None) -> list[dict]:
     cmd = remote.ssh_cmd(old) + [shlex.join(["python3", "-", *(domains or [])])]
     r = subprocess.run(cmd, input=_script("old_inspect.py"), capture_output=True, env=remote.ssh_env())
     if r.returncode != 0:
-        raise SrvError(f"inventario del vecchio server {old['HOST']} fallito: {r.stderr.decode().strip()}",
-                       f"prova: ssh {old['SSH_USER']}@{old['HOST']}")
+        raise SrvError(f"inventory of the old server {old['HOST']} failed: {r.stderr.decode().strip()}",
+                       f"try: ssh {old['SSH_USER']}@{old['HOST']}")
     return json.loads(r.stdout)
 
 
 def find(domain: str) -> dict:
     found = inspect([domain])
     if not found:
-        raise SrvError(f"{domain} non c'è sul vecchio server", "orbit old sites per l'elenco")
+        raise SrvError(f"{domain} is not on the old server", "orbit old sites for the list")
     return found[0]
 
 
@@ -63,14 +63,14 @@ def export_script() -> bytes:
     return _script("old_export.py")
 
 
-# --- conversione nel formato di sites/<dominio>/ ------------------------------
+# --- conversion into the sites/<domain>/ format ------------------------------
 
 APP = "/home/${SITE_USER}/${DOMAIN}"
 
 
 def convert_command(command: str, info: dict) -> str:
-    """Percorsi del vecchio utente e php di sistema diventano variabili di site.env; node diventa
-    quello della versione del sito (~/bin/node, da NODE in site.env)."""
+    """Paths of the old user and the system php become site.env variables; node becomes
+    the site's version (~/bin/node, from NODE in site.env)."""
     command = command.replace(info["app"], APP)
     command = command.replace(f"/home/{info['user']}/", "/home/${SITE_USER}/")
     command = re.sub(r"(?<![\w/.-])(?:/usr/(?:local/)?bin/)?node(?=\s)", "/home/${SITE_USER}/bin/node", command)
@@ -98,7 +98,7 @@ def program_conf(name: str, command: str, numprocs: int = 1) -> str:
         lines += [f"numprocs={numprocs}", "process_name=%(program_name)s_%(process_num)02d"]
     lines += ["autostart=true", "autorestart=true"]
     if "queue:work" in command:
-        # un job in corso ha tempo di finire prima dello stop
+        # a running job has time to finish before the stop
         lines.append("stopwaitsecs=3600")
     lines += ["redirect_stderr=true", f"stdout_logfile=/home/${{SITE_USER}}/{name}.log",
               "stdout_logfile_maxbytes=5MB"]
@@ -127,25 +127,25 @@ def cron_file(info: dict) -> str | None:
 
 
 def nginx_extra_conf(info: dict) -> tuple[str | None, list[str]]:
-    """Le righe nginx aggiunte a mano su Ploi: le direttive semplici vanno in nginx-extra.conf,
-    il resto diventa una nota da sistemare a mano."""
+    """The nginx lines added by hand on Ploi: simple directives go to nginx-extra.conf,
+    the rest becomes a note to fix by hand."""
     keep, notes = [], []
     for line in info.get("nginx_extra", []):
         if line.startswith("root "):
-            notes.append(f"nginx: {line} non è public/ di Laravel: serve un nginx.conf del sito")
+            notes.append(f"nginx: {line} is not Laravel's public/: the site needs its own nginx.conf")
         elif line.startswith("client_max_body_size "):
-            notes.append(f"nginx: {line} sul vecchio server; qui decide UPLOAD_MAX in site.env (default 64M)")
+            notes.append(f"nginx: {line} on the old server; here UPLOAD_MAX in site.env decides (default 64M)")
         elif line.endswith(";") and "{" not in line and "}" not in line and not line.startswith("include "):
             keep.append(line)
         else:
-            notes.append(f"nginx: da riportare a mano in nginx-extra.conf: {line}")
+            notes.append(f"nginx: copy by hand into nginx-extra.conf: {line}")
     for path in info.get("nginx_includes", []):
-        notes.append(f"nginx: file di Ploi da riportare a mano: {path}")
+        notes.append(f"nginx: Ploi file to copy by hand: {path}")
     if not keep:
         return None, notes
     if any(line.startswith(("fastcgi_buffer_size ", "fastcgi_busy_buffers_size ")) for line in keep) and \
             not any(line.startswith("fastcgi_buffers ") for line in keep):
-        # nel server, non solo nella location di PHP: con i buffer di default (8 x 4k) nginx -t rifiuta
+        # in the server block, not only in PHP's location: with the default buffers (8 x 4k) nginx -t refuses
         keep.insert(0, "fastcgi_buffers 32 32k;")
-    return "# Dal vecchio server (orbit site new --from-old): righe che il modello di Ploi non ha\n" + \
+    return "# From the old server (orbit site new --from-old): lines Ploi's template does not have\n" + \
         "\n".join(keep) + "\n", notes

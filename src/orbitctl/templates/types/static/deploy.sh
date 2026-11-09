@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Deploy di ${DOMAIN}. Lo lancia GitHub Actions al push, o orbit deploy.
-# Le variabili di site.env (DOMAIN, BRANCH) le riempie orbit apply.
+# Deploy of ${DOMAIN}. GitHub Actions runs it on push, or orbit deploy.
+# orbit apply fills in the site.env variables (DOMAIN, BRANCH).
 set -euo pipefail
-# node, npm e python della versione del sito (NODE e PYTHON in site.env), messi lì da orbit apply
+# node, npm and python of the site's version (NODE and PYTHON in site.env), put there by orbit apply
 export PATH="$HOME/bin:$PATH"
 cd ~/${DOMAIN}
 
 git pull --ff-only origin ${BRANCH}
 # [npm]
-# la build va nella cartella di WEBROOT in site.env (per esempio dist)
+# the build goes to the WEBROOT folder of site.env (for example dist)
 npm ci
 npm run build
 # [/npm]

@@ -1,10 +1,10 @@
-# MySQL dei siti, installato da bootstrap.sh con MYSQL=1 (docs/db.md).
-# I siti ci entrano da 127.0.0.1; da fuori non si vede.
+# The sites' MySQL, installed by bootstrap.sh with MYSQL=1 (docs/db.md).
+# The sites connect through 127.0.0.1; it is not visible from outside.
 [mysqld]
 bind-address = 127.0.0.1
 mysqlx = 0
-# 4 GB condivisi con PHP-FPM e Node: il buffer pool tiene in memoria i database più usati
+# 4 GB shared with PHP-FPM and Node: the buffer pool keeps the most used databases in memory
 innodb_buffer_pool_size = 512M
 max_connections = 50
-# le statistiche di performance_schema costano circa 200 MB di RAM
+# performance_schema's statistics cost about 200 MB of RAM
 performance_schema = OFF

@@ -1,8 +1,8 @@
-"""MySQL dei siti: database e utente per ogni sito con DB=mysql. Gira sul server, come root.
+"""The sites' MySQL: a database and a user for each site with DB=mysql. Runs on the server, as root.
 
-orbit entra in MySQL come root con auth_socket (niente password). Le credenziali di ogni sito
-stanno in un file di root, /etc/srv/mysql/<utente>.cnf, e da lì vanno nel .env del sito: la
-password non passa mai dal terminale."""
+orbit logs into MySQL as root with auth_socket (no password). Each site's credentials live in a
+root-owned file, /etc/srv/mysql/<user>.cnf, and from there go into the site's .env: the password
+never passes through the terminal."""
 from __future__ import annotations
 
 import datetime
@@ -31,13 +31,13 @@ def installed() -> bool:
 
 def _require(site: Site | None = None) -> None:
     if not installed():
-        raise SrvError("MySQL non è installato o è fermo", "sul server: MYSQL=1 ./bootstrap.sh")
+        raise SrvError("MySQL is not installed or is stopped", "on the server: MYSQL=1 ./bootstrap.sh")
     if site is not None and site.db != "mysql":
-        raise SrvError(f"{site.domain} non usa MySQL", f"aggiungi DB=mysql in sites/{site.domain}/site.env")
+        raise SrvError(f"{site.domain} does not use MySQL", f"add DB=mysql to sites/{site.domain}/site.env")
 
 
 def query(sql: str, database: str | None = None) -> list[list[str]]:
-    """Come root. I nomi nelle query sono già validati (config.py): solo [a-z0-9_-]."""
+    """As root. The names in the queries are already validated (config.py): only [a-z0-9_-]."""
     r = subprocess.run(["mysql", "--batch", "--skip-column-names", "-e", sql] + ([database] if database else []),
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -73,7 +73,7 @@ def env_values(site: Site, password: str) -> dict[str, str]:
 
 
 def sync_env(site: Site) -> bool:
-    """Le credenziali del file di root nel .env del sito; False se il .env non c'è ancora."""
+    """The credentials from the root-owned file into the site's .env; False if there is no .env yet."""
     password = _password(site)
     if password is None or not os.path.isfile(f"{site.app}/.env"):
         return False
@@ -93,7 +93,7 @@ def tables(site: Site) -> int:
 
 
 def create(site: Site) -> dict:
-    """Database e utente del sito, se mancano; poi le credenziali nel .env. Si può rilanciare."""
+    """The site's database and user, if missing; then the credentials in the .env. Safe to run again."""
     _require(site)
     has_db, has_user = _exists(site)
     password = _password(site)
@@ -101,7 +101,7 @@ def create(site: Site) -> dict:
     if not has_db:
         query(f"create database `{site.db_name}` character set utf8mb4 collate utf8mb4_0900_ai_ci")
     if not has_user or password is None:
-        # senza il file di root la password non si conosce più: se ne fa una nuova
+        # without the root-owned file the password is lost: make a new one
         password = secrets.token_urlsafe(24)
         verb = "alter" if has_user else "create"
         query(f"{verb} user '{site.user}'@'{HOST}' identified by '{password}'")
@@ -115,7 +115,7 @@ def create(site: Site) -> dict:
 def password(site: Site) -> bool:
     _require(site)
     if not any(_exists(site)):
-        raise SrvError(f"{site.domain}: database e utente non ci sono", f"orbit db create {site.domain}")
+        raise SrvError(f"{site.domain}: database and user do not exist", f"orbit db create {site.domain}")
     new = secrets.token_urlsafe(24)
     query(f"alter user '{site.user}'@'{HOST}' identified by '{new}'")
     _write_cnf(site, new)
@@ -144,14 +144,14 @@ def databases() -> list[dict]:
 
 
 def dump(site: Site, out) -> None:
-    """mysqldump del database, compresso, su out (un file aperto in binario)."""
+    """mysqldump of the database, compressed, to out (a file open in binary mode)."""
     _require(site)
     proc = subprocess.Popen(_DUMP + [site.db_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with gzip.GzipFile(fileobj=out, mode="wb") as gz:
         shutil.copyfileobj(proc.stdout, gz, 1 << 20)
     err = proc.stderr.read().decode()
     if proc.wait() != 0:
-        raise SrvError(f"mysqldump {site.db_name} fallito: {err.strip()}")
+        raise SrvError(f"mysqldump {site.db_name} failed: {err.strip()}")
 
 
 def backup(site: Site) -> dict:
@@ -165,15 +165,15 @@ def backup(site: Site) -> dict:
 
 
 def load(site: Site, data) -> dict | None:
-    """Svuota il database e ci carica un dump (.sql o .sql.gz) letto da data.
-    Se il database ha tabelle, prima un dump di backup in /root/backups, che restituisce."""
+    """Empties the database and loads a dump (.sql or .sql.gz) read from data.
+    If the database has tables, first a backup dump in /root/backups, which it returns."""
     _require(site)
     if not _exists(site)[0]:
-        raise SrvError(f"il database {site.db_name} non c'è", f"orbit db create {site.domain}")
+        raise SrvError(f"database {site.db_name} does not exist", f"orbit db create {site.domain}")
     saved = backup(site) if tables(site) else None
     head = data.peek(2)[:2] if hasattr(data, "peek") else b""
     stream = gzip.GzipFile(fileobj=data) if head == b"\x1f\x8b" else data
-    # i permessi sul database (grant) restano anche dopo drop e create
+    # the grants on the database survive drop and create
     query(f"drop database `{site.db_name}`")
     query(f"create database `{site.db_name}` character set utf8mb4 collate utf8mb4_0900_ai_ci")
     with tempfile.TemporaryFile() as err:
@@ -186,14 +186,14 @@ def load(site: Site, data) -> dict | None:
             pass
         if proc.wait() != 0:
             err.seek(0)
-            hint = f"il backup di prima è {saved['path']}" if saved else "il database era vuoto"
-            raise SrvError(f"import in {site.db_name} fallito: {err.read().decode().strip()[-500:]}",
-                           f"il database è rimasto a metà: rilancia l'import ({hint})")
+            hint = f"the previous backup is {saved['path']}" if saved else "the database was empty"
+            raise SrvError(f"import into {site.db_name} failed: {err.read().decode().strip()[-500:]}",
+                           f"the database is half loaded: run the import again ({hint})")
     return saved
 
 
 def drop(site: Site) -> dict | None:
-    """Dump di backup, poi via database, utente e credenziali. None se non c'era niente."""
+    """A backup dump, then the database, user and credentials are removed. None if there was nothing."""
     _require(site)
     has_db, has_user = _exists(site)
     saved = backup(site) if has_db else None
@@ -209,19 +209,19 @@ def drop(site: Site) -> dict | None:
 def shell(site: Site) -> None:
     _require(site)
     if _password(site) is None:
-        raise SrvError(f"{site.domain}: mancano le credenziali", f"orbit db create {site.domain}")
+        raise SrvError(f"{site.domain}: credentials are missing", f"orbit db create {site.domain}")
     os.execvp("mysql", ["mysql", f"--defaults-extra-file={_cnf(site)}"])
 
 
 def check_env(site: Site) -> str | None:
-    """Prova a entrare con le credenziali scritte nel .env; None se funzionano, se no il motivo."""
+    """Tries to log in with the credentials written in the .env; None if they work, otherwise the reason."""
     env = {}
     for line in read(f"{site.app}/.env").splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
             key, value = line.split("=", 1)
             env[key.strip()] = value.strip().strip("\"'")
     if env.get("DB_CONNECTION") != "mysql":
-        return f"DB_CONNECTION={env.get('DB_CONNECTION', '')} nel .env"
+        return f"DB_CONNECTION={env.get('DB_CONNECTION', '')} in the .env"
     os.makedirs(CREDENTIALS, mode=0o700, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=CREDENTIALS, suffix=".cnf") as f:
         os.chmod(f.name, 0o600)
@@ -235,6 +235,6 @@ def check_env(site: Site) -> str | None:
 
 def dump_to_stdout(site: Site) -> None:
     if sys.stdout.isatty():
-        raise SrvError("il dump non va sul terminale", f"orbit db dump {site.domain} -o <file>.sql.gz")
+        raise SrvError("the dump does not go to the terminal", f"orbit db dump {site.domain} -o <file>.sql.gz")
     dump(site, sys.stdout.buffer)
     sys.stdout.buffer.flush()

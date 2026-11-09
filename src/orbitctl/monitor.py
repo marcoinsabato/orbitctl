@@ -1,8 +1,8 @@
-"""orbit monitor: i controlli di orbit doctor ogni 5 minuti, dal cron del server, e un avviso con ntfy
-quando qualcosa si rompe e quando torna a posto. Gira sul server, come root.
+"""orbit monitor: the checks of orbit doctor every 5 minutes, from the server's cron, and an alert with ntfy
+when something breaks and when it is fixed again. Runs on the server, as root.
 
-L'indirizzo ntfy (https://ntfy.sh/<topic>) sta in /etc/srv/monitor.env (root, 600): chi conosce il
-topic legge gli avvisi, quindi fa da password e non passa né dal repository né dalla riga di comando."""
+The ntfy address (https://ntfy.sh/<topic>) lives in /etc/srv/monitor.env (root, 600): whoever knows the
+topic reads the alerts, so it works as a password and never passes through the repository or the command line."""
 from __future__ import annotations
 
 import datetime
@@ -21,14 +21,14 @@ STATE = "/var/lib/srv/monitor.json"
 CRON = "/etc/cron.d/srv-monitor"
 LOG = "/var/log/srv-monitor.log"
 LOCK = "/var/lock/srv-monitor.lock"
-EVERY = 5            # minuti tra un giro e l'altro (il cron)
-CONFIRM = 2          # giri di fila con lo stesso problema prima dell'avviso: niente avvisi per un attimo
-REMIND = datetime.timedelta(hours=24)  # promemoria per i problemi ancora aperti
+EVERY = 5            # minutes between runs (the cron)
+CONFIRM = 2          # runs in a row with the same problem before alerting: no alerts for a blip
+REMIND = datetime.timedelta(hours=24)  # reminder for problems still open
 
-FAIL, WARN = "errore", "avviso"
-# Gli avvisi di doctor che diventano una notifica; gli altri (configurazione diversa, riavvio richiesto,
-# WARN di bootstrap) si guardano con orbit doctor quando si lavora sul server.
-ALERT_WARN = {"disco", "memoria", "certificato", "backup", "rinnovi certificati"}
+FAIL, WARN = "error", "warning"
+# The doctor warnings that become a notification; the others (configuration drift, reboot required,
+# bootstrap WARN) are looked at with orbit doctor when working on the server.
+ALERT_WARN = {"disk", "memory", "certificate", "backup", "certificate renewals"}
 
 _URL = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{1,64}$")
 
@@ -39,26 +39,26 @@ def configured() -> bool:
 
 def _url() -> str:
     if not configured():
-        raise SrvError("il monitoraggio non è configurato", "dal Mac: orbit monitor init")
+        raise SrvError("monitoring is not configured", "from your computer: orbit monitor init")
     for line in read(CONFIG).splitlines():
         if line.startswith("NTFY_URL="):
             return line.split("=", 1)[1].strip()
-    raise SrvError(f"manca NTFY_URL in {CONFIG}", "dal Mac: orbit monitor init")
+    raise SrvError(f"NTFY_URL is missing in {CONFIG}", "from your computer: orbit monitor init")
 
 
 def valid_url(url: str) -> bool:
     return bool(_URL.match(url))
 
 
-# --- quali controlli sono un problema -----------------------------------------
+# --- which checks are a problem -----------------------------------------
 
 def is_problem(check: dict) -> bool:
     if check["status"] == FAIL:
         return True
     if check["status"] != WARN or check["name"] not in ALERT_WARN:
         return False
-    # un certificato autofirmato è un sito non ancora passato (manca orbit cert), non un guasto
-    return not (check["name"] == "certificato" and check["detail"] == "autofirmato")
+    # a self-signed certificate is a site not moved yet (orbit cert missing), not a failure
+    return not (check["name"] == "certificate" and check["detail"] == "self-signed")
 
 
 def _key(check: dict) -> str:
@@ -70,11 +70,11 @@ def _iso(t: datetime.datetime) -> str:
 
 
 def evaluate(checks: list[dict], prev: dict, now: datetime.datetime) -> tuple[dict, list[dict]]:
-    """Dai controlli di adesso e dai problemi del giro prima: i problemi da salvare e i messaggi da mandare."""
+    """From the current checks and the previous run's problems: the problems to save and the messages to send."""
     current: dict[str, dict] = {}
     for c in checks:
         if is_problem(c):
-            # se un sito ha due controlli con lo stesso nome vince l'errore
+            # if a site has two checks with the same name the error wins
             k = _key(c)
             if k not in current or c["status"] == FAIL:
                 current[k] = c
@@ -89,7 +89,7 @@ def evaluate(checks: list[dict], prev: dict, now: datetime.datetime) -> tuple[di
                 entry["notified"] = _iso(now)
                 new.append(entry)
         elif entry["status"] == FAIL and old.get("status") != FAIL:
-            entry["notified"] = _iso(now)  # da avviso a errore: si avvisa di nuovo
+            entry["notified"] = _iso(now)  # from warning to error: alert again
             new.append(entry)
         elif now - datetime.datetime.fromisoformat(entry["notified"]) >= REMIND:
             entry["notified"] = _iso(now)
@@ -101,15 +101,15 @@ def evaluate(checks: list[dict], prev: dict, now: datetime.datetime) -> tuple[di
     messages = []
     if new:
         fail = any(e["status"] == FAIL for e in new)
-        title = f"{new[0]['scope']}: {new[0]['name']}" if len(new) == 1 else f"{len(new)} problemi"
+        title = f"{new[0]['scope']}: {new[0]['name']}" if len(new) == 1 else f"{len(new)} problems"
         messages.append({"title": f"{host} {title}", "body": _lines(new, hints=True),
                          "priority": "high" if fail else "default", "tags": "rotating_light" if fail else "warning"})
     if remind:
-        messages.append({"title": f"{host} ancora aperti: {len(remind)}", "body": _lines(remind, hints=True, since=True),
+        messages.append({"title": f"{host} still open: {len(remind)}", "body": _lines(remind, hints=True, since=True),
                          "priority": "default", "tags": "hourglass"})
     if resolved:
-        body = "\n".join(f"{e['scope']} {e['name']}: di nuovo ok (era {e['status']}: {e['detail']})" for e in resolved)
-        messages.append({"title": f"{host} risolto" + (f": {len(resolved)}" if len(resolved) > 1 else ""),
+        body = "\n".join(f"{e['scope']} {e['name']}: ok again (was {e['status']}: {e['detail']})" for e in resolved)
+        messages.append({"title": f"{host} resolved" + (f": {len(resolved)}" if len(resolved) > 1 else ""),
                          "body": body, "priority": "low", "tags": "white_check_mark"})
     return problems, messages
 
@@ -119,16 +119,16 @@ def _lines(entries: list[dict], hints: bool = False, since: bool = False) -> str
     for e in entries:
         out.append(f"{e['status']} {e['scope']} {e['name']}: {e['detail']}")
         if since:
-            out.append(f"  dal {e['first'][:16].replace('T', ' ')}")
+            out.append(f"  since {e['first'][:16].replace('T', ' ')}")
         if hints and e["hint"]:
-            out.append(f"  come fare: {e['hint']}")
+            out.append(f"  how to fix: {e['hint']}")
     return "\n".join(out)
 
 
-# --- invio --------------------------------------------------------------------
+# --- sending ------------------------------------------------------------------
 
 def _ascii(text: str) -> str:
-    # le intestazioni HTTP sono latin-1: il titolo resta in ASCII, il testo può avere gli accenti
+    # HTTP headers are latin-1: the title stays ASCII, the body may have accents
     return text.encode("ascii", "replace").decode()
 
 
@@ -139,10 +139,10 @@ def send(url: str, message: dict) -> None:
         with urllib.request.urlopen(req, timeout=15) as r:
             r.read()
     except (urllib.error.URLError, OSError) as e:
-        raise SrvError(f"ntfy non risponde: {getattr(e, 'reason', e)}")
+        raise SrvError(f"ntfy does not answer: {getattr(e, 'reason', e)}")
 
 
-# --- stato --------------------------------------------------------------------
+# --- state --------------------------------------------------------------------
 
 def state() -> dict:
     try:
@@ -164,31 +164,31 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now().astimezone()
 
 
-# --- comandi ------------------------------------------------------------------
+# --- commands ------------------------------------------------------------------
 
 def init(url: str) -> None:
-    """Scrive l'indirizzo, manda una notifica di prova e mette il cron."""
+    """Writes the address, sends a test notification and installs the cron."""
     if not valid_url(url):
-        raise SrvError("indirizzo ntfy non valido", "per esempio https://ntfy.sh/<topic>, topic con lettere, cifre, - e _")
-    send(url, {"title": "orbit: prova", "priority": "default", "tags": "wave",
-               "body": f"Gli avvisi di {socket.gethostname()} arrivano qui."})
+        raise SrvError("invalid ntfy address", "for example https://ntfy.sh/<topic>, topic with letters, digits, - and _")
+    send(url, {"title": "orbit: test", "priority": "default", "tags": "wave",
+               "body": f"Alerts from {socket.gethostname()} arrive here."})
     os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
     tmp = f"{CONFIG}.srv-tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        f.write("# Scritto da srv monitor init. Chi conosce l'indirizzo legge gli avvisi.\n")
+        f.write("# Written by orbit monitor init. Whoever knows the address reads the alerts.\n")
         f.write(f"NTFY_URL={url}\n")
     os.replace(tmp, CONFIG)
     with open(CRON, "w") as f:
-        # il PATH del cron non ha /usr/sbin: senza, doctor non trova nginx, sshd, ufw e php-fpm
-        f.write("# Controlli di srv doctor e avvisi con ntfy (srv monitor run), scritto da srv monitor init\n"
+        # cron's PATH has no /usr/sbin: without it, doctor does not find nginx, sshd, ufw and php-fpm
+        f.write("# orbit doctor checks and alerts with ntfy (orbit monitor run), written by orbit monitor init\n"
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
                 f"*/{EVERY} * * * * root /usr/local/bin/srv monitor run >> {LOG} 2>&1\n")
 
 
 def test() -> None:
-    send(_url(), {"title": "orbit: prova", "priority": "default", "tags": "wave",
-                  "body": f"Prova da {socket.gethostname()}: gli avvisi arrivano."})
+    send(_url(), {"title": "orbit: test", "priority": "default", "tags": "wave",
+                  "body": f"Test from {socket.gethostname()}: alerts arrive."})
 
 
 def _checks(prev: dict) -> list[dict]:
@@ -196,23 +196,23 @@ def _checks(prev: dict) -> list[dict]:
 
     try:
         return doctor.run()
-    except Exception as e:  # noqa: BLE001 - un controllo rotto deve diventare un avviso, non un silenzio
-        # i problemi già aperti restano aperti: non si sa se sono risolti
+    except Exception as e:  # noqa: BLE001 - a broken check must become an alert, not silence
+        # problems already open stay open: we do not know if they are fixed
         kept = [{k: p[k] for k in ("scope", "name", "status", "detail", "hint")} for p in prev.values()]
         return kept + [{"scope": "server", "name": "orbit monitor", "status": FAIL,
-                        "detail": f"i controlli non riescono: {type(e).__name__}: {e}",
+                        "detail": f"the checks are failing: {type(e).__name__}: {e}",
                         "hint": f"orbit doctor; {LOG}"}]
 
 
 def run() -> list[dict]:
-    """Un giro: i controlli, gli avvisi, lo stato. Restituisce i messaggi mandati."""
+    """One run: the checks, the alerts, the state. Returns the messages sent."""
     url = _url()
     os.makedirs(os.path.dirname(LOCK), exist_ok=True)
     with open(LOCK, "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return []  # il giro prima non ha ancora finito
+            return []  # the previous run has not finished yet
         prev = state().get("problems", {})
         checks = _checks(prev)
         now = _now()
@@ -221,7 +221,7 @@ def run() -> list[dict]:
             for m in messages:
                 send(url, m)
         except SrvError as e:
-            # i problemi restano quelli di prima: al prossimo giro gli avvisi si riprovano
+            # the problems stay the previous ones: next run the alerts are retried
             _save({"problems": prev, "last_run": _iso(now), "last_error": e.message})
             raise
         _save({"problems": problems, "last_run": _iso(now), "last_error": None})
@@ -236,17 +236,17 @@ def status() -> dict:
 
 
 def health(now: datetime.datetime | None = None) -> tuple[str, str, str]:
-    """Per orbit doctor: (stato, dettaglio, come fare)."""
+    """For orbit doctor: (status, detail, how to fix)."""
     if not configured():
-        return WARN, "non configurato", "dal Mac: orbit monitor init (docs/monitor.md)"
+        return WARN, "not configured", "from your computer: orbit monitor init (docs/monitor.md)"
     if not os.path.isfile(CRON):
-        return WARN, "manca il cron", "dal Mac: orbit monitor init"
+        return WARN, "the cron is missing", "from your computer: orbit monitor init"
     data = state()
     if not data.get("last_run"):
-        return WARN, "non ancora partito", f"aspetta {EVERY} minuti, poi {LOG}"
+        return WARN, "not started yet", f"wait {EVERY} minutes, then {LOG}"
     minutes = ((now or _now()) - datetime.datetime.fromisoformat(data["last_run"])).total_seconds() / 60
     if minutes > 3 * EVERY:
-        return WARN, f"ultimo giro {minutes:.0f} minuti fa", f"il cron non va: {LOG}"
+        return WARN, f"last run {minutes:.0f} minutes ago", f"the cron is not running: {LOG}"
     if data.get("last_error"):
         return WARN, data["last_error"], "orbit monitor test"
-    return "ok", f"ntfy, ogni {EVERY} minuti; {len(data.get('problems', {}))} problemi aperti", ""
+    return "ok", f"ntfy, every {EVERY} minutes; {len(data.get('problems', {}))} open problems", ""

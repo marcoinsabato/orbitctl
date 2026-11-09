@@ -1,9 +1,9 @@
-# Da copiare nel repository del sito come .github/workflows/deploy.yml.
-# Nel repository del sito, Settings -> Secrets and variables -> Actions:
-#   secret   DEPLOY_KEY          la chiave privata la cui pubblica sta in keys/ del repository server
-#   variable DEPLOY_HOST         l'IP del server
-#   variable DEPLOY_USER         l'utente del sito (SITE_USER in site.env)
-#   variable DEPLOY_KNOWN_HOSTS  la chiave host del server, per essere sicuri di parlare con lui:
+# Copy into the site's repository as .github/workflows/deploy.yml.
+# In the site's repository, Settings -> Secrets and variables -> Actions:
+#   secret   DEPLOY_KEY          the private key whose public key is in keys/ of your orbit project
+#   variable DEPLOY_HOST         the server's IP
+#   variable DEPLOY_USER         the site's user (SITE_USER in site.env)
+#   variable DEPLOY_KNOWN_HOSTS  the server's host key, to be sure it is talking to it:
 #            ssh root@<ip> 'echo "<ip> $(cut -d" " -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"'
 name: Deploy
 
@@ -29,5 +29,5 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # nessun comando: la chiave sul server puo' lanciare solo il deploy del sito
+          # no command: on the server this key can only run the site's deploy
           ssh -T -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST"

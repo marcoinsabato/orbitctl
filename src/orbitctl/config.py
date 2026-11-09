@@ -1,4 +1,4 @@
-"""Configurazione: site.env dei siti e server.env, letti come righe NOME=valore (non eseguiti come bash)."""
+"""Configuration: the sites' site.env and server.env, read as NAME=value lines (not run as bash)."""
 from __future__ import annotations
 
 import os
@@ -37,7 +37,7 @@ def template_path(name: str) -> str:
 
 
 class SrvError(Exception):
-    """Errore da mostrare all'utente, con un suggerimento su cosa fare."""
+    """An error to show the user, with a hint on what to do."""
 
     def __init__(self, message: str, hint: str | None = None):
         super().__init__(message)
@@ -56,7 +56,7 @@ def parse_env(text: str, source: str) -> dict[str, str]:
             continue
         m = _LINE.match(line)
         if not m:
-            raise SrvError(f"{source}:{n}: riga non valida: {raw}", "il formato è NOME=valore")
+            raise SrvError(f"{source}:{n}: invalid line: {raw}", "the format is NAME=value")
         key, value = m.group(1), m.group(2).strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
@@ -71,10 +71,10 @@ def read(path: str) -> str:
         return f.read()
 
 
-# I tipi di sito (TYPE in site.env, docs/site-config.md): modelli in templates/types/<tipo>/
+# Site types (TYPE in site.env, docs/site-config.md): templates in templates/types/<type>/
 TYPES = ("laravel", "php", "static", "nextjs")
-TYPE_NAMES = {"laravel": "Laravel", "php": "PHP", "static": "statico", "nextjs": "Next.js"}
-# i tipi con PHP-FPM: pool del sito e PHP obbligatorio
+TYPE_NAMES = {"laravel": "Laravel", "php": "PHP", "static": "static", "nextjs": "Next.js"}
+# the types with PHP-FPM: a pool for the site, PHP required
 PHP_TYPES = ("laravel", "php")
 
 
@@ -108,12 +108,12 @@ class Site:
 
     @property
     def uses_php(self) -> bool:
-        """Il sito ha un pool PHP-FPM (laravel, php)."""
+        """The site has a PHP-FPM pool (laravel, php)."""
         return self.type in PHP_TYPES
 
     @property
     def docroot(self) -> str:
-        """La root di nginx: public/ per Laravel e Next.js, WEBROOT (o la cartella del sito) per php e static."""
+        """nginx's root: public/ for Laravel and Next.js, WEBROOT (or the site folder) for php and static."""
         if self.type in ("laravel", "nextjs"):
             return f"{self.app}/public"
         return f"{self.app}/{self.webroot}" if self.webroot else self.app
@@ -127,7 +127,7 @@ class Site:
         return f"{self.home}/.redis/redis.sock"
 
     def vars(self) -> dict[str, str]:
-        """Le variabili che i modelli possono usare (vedi render.py)."""
+        """The variables the templates can use (see render.py)."""
         return {
             "DOMAIN": self.domain,
             "ALIASES": self.aliases,
@@ -144,22 +144,22 @@ class Site:
         }
 
     def env_reload(self) -> tuple[str, list[str]] | None:
-        """Perché il sito usi il .env nuovo: cosa fare e il comando di orbit. None: lo rilegge da solo (php, static)."""
+        """For the site to use the new .env: what to do and the orbit command. None: it rereads it by itself (php, static)."""
         if self.type == "laravel":
-            # Laravel legge il .env nuovo solo dopo aver rifatto la cache della configurazione
-            return "optimize, perché Laravel usi il .env nuovo", ["artisan", self.domain, "--", "optimize"]
+            # Laravel reads the new .env only after rebuilding the configuration cache
+            return "optimize, so Laravel uses the new .env", ["artisan", self.domain, "--", "optimize"]
         if self.type == "nextjs":
-            # next start legge il .env all'avvio; le NEXT_PUBLIC_* invece sono nella build: orbit deploy
-            return "il riavvio di Next.js, perché usi il .env nuovo", ["restart", self.domain, "next"]
+            # next start reads the .env at startup; NEXT_PUBLIC_* are in the build instead: orbit deploy
+            return "a Next.js restart, so it uses the new .env", ["restart", self.domain, "next"]
         return None
 
     def env_hint(self) -> str:
-        """La frase dopo una modifica al .env: il comando per usarlo, o niente."""
+        """The sentence after a change to the .env: the command to use it, or nothing."""
         todo = self.env_reload()
         if todo is None:
             return ""
-        extra = f" (le NEXT_PUBLIC_* con orbit deploy {self.domain})" if self.type == "nextjs" else ""
-        return f" Perché il sito usi il .env nuovo: orbit {' '.join(todo[1])}{extra}"
+        extra = f" (NEXT_PUBLIC_* with orbit deploy {self.domain})" if self.type == "nextjs" else ""
+        return f" For the site to use the new .env: orbit {' '.join(todo[1])}{extra}"
 
     def file(self, name: str) -> str | None:
         path = os.path.join(self.dir, name)
@@ -180,67 +180,67 @@ def load_site(domain: str) -> Site:
     site_dir = os.path.join(SITES_DIR, domain)
     env_path = os.path.join(site_dir, "site.env")
     if not os.path.isfile(env_path):
-        known = ", ".join(list_domains()) or "nessuno"
-        raise SrvError(f"sito sconosciuto: {domain}", f"siti configurati: {known}")
+        known = ", ".join(list_domains()) or "none"
+        raise SrvError(f"unknown site: {domain}", f"configured sites: {known}")
     env = parse_env(read(env_path), f"sites/{domain}/site.env")
     missing = [k for k in REQUIRED if not env.get(k)]
     if missing:
-        raise SrvError(f"sites/{domain}/site.env: mancano {', '.join(missing)}")
+        raise SrvError(f"sites/{domain}/site.env: missing {', '.join(missing)}")
     if env["DOMAIN"] != domain:
-        raise SrvError(f"sites/{domain}/site.env: DOMAIN={env['DOMAIN']} diverso dal nome della cartella")
+        raise SrvError(f"sites/{domain}/site.env: DOMAIN={env['DOMAIN']} differs from the folder name")
     if not re.fullmatch(r"[a-z_][a-z0-9_-]*", env["SITE_USER"]):
-        raise SrvError(f"sites/{domain}/site.env: SITE_USER non valido", "solo minuscole, cifre, - e _ (niente punti)")
+        raise SrvError(f"sites/{domain}/site.env: invalid SITE_USER", "only lowercase letters, digits, - and _ (no dots)")
     kind = env.get("TYPE") or "laravel"
     if kind not in TYPES:
-        raise SrvError(f"sites/{domain}/site.env: TYPE={kind} non valido", f"uno tra {', '.join(TYPES)}")
+        raise SrvError(f"sites/{domain}/site.env: invalid TYPE={kind}", f"one of {', '.join(TYPES)}")
     php = env.get("PHP", "")
     if not php and kind in PHP_TYPES:
-        raise SrvError(f"sites/{domain}/site.env: manca PHP", f"un sito {kind} ha bisogno di PHP, per esempio PHP=8.4")
+        raise SrvError(f"sites/{domain}/site.env: missing PHP", f"a {kind} site needs PHP, for example PHP=8.4")
     if php and not re.fullmatch(r"\d+\.\d+", php):
-        raise SrvError(f"sites/{domain}/site.env: PHP={php} non valido", "per esempio PHP=8.4")
+        raise SrvError(f"sites/{domain}/site.env: invalid PHP={php}", "for example PHP=8.4")
     webroot = env.get("WEBROOT", "").strip("/")
     if webroot and kind not in ("php", "static"):
-        raise SrvError(f"sites/{domain}/site.env: WEBROOT vale solo per i siti php e static",
-                       "Laravel e Next.js usano public/; per un'altra root: sites/<dominio>/nginx.conf")
+        raise SrvError(f"sites/{domain}/site.env: WEBROOT only applies to php and static sites",
+                       "Laravel and Next.js use public/; for another root: sites/<domain>/nginx.conf")
     if webroot and _bad_path(webroot):
-        raise SrvError(f"sites/{domain}/site.env: WEBROOT={webroot} non valido",
-                       "un percorso relativo alla cartella del sito, per esempio WEBROOT=dist")
+        raise SrvError(f"sites/{domain}/site.env: invalid WEBROOT={webroot}",
+                       "a path relative to the site folder, for example WEBROOT=dist")
     db = env.get("DB", "")
     if db not in ("", "sqlite", "mysql"):
-        raise SrvError(f"sites/{domain}/site.env: DB={db} non valido", "DB=mysql, oppure niente per SQLite")
+        raise SrvError(f"sites/{domain}/site.env: invalid DB={db}", "DB=mysql, or nothing for SQLite")
     db_name = env.get("DB_NAME") or env["SITE_USER"].replace("-", "_")
     if db == "mysql" and not re.fullmatch(r"[a-z0-9_]{1,32}", db_name):
-        raise SrvError(f"sites/{domain}/site.env: DB_NAME={db_name} non valido", "minuscole, cifre e _, al massimo 32")
+        raise SrvError(f"sites/{domain}/site.env: invalid DB_NAME={db_name}", "lowercase letters, digits and _, at most 32")
     node, python = env.get("NODE", ""), env.get("PYTHON", "")
     if node and not re.fullmatch(r"\d{2}", node):
-        raise SrvError(f"sites/{domain}/site.env: NODE={node} non valido", "la versione principale, per esempio NODE=22")
+        raise SrvError(f"sites/{domain}/site.env: invalid NODE={node}", "the major version, for example NODE=22")
     if python and not re.fullmatch(r"3\.\d{1,2}", python):
-        raise SrvError(f"sites/{domain}/site.env: PYTHON={python} non valido", "per esempio PYTHON=3.12")
+        raise SrvError(f"sites/{domain}/site.env: invalid PYTHON={python}", "for example PYTHON=3.12")
     port = env.get("PORT", "")
     if kind == "nextjs":
         if not node:
-            raise SrvError(f"sites/{domain}/site.env: manca NODE", "un sito nextjs ha bisogno di Node, per esempio NODE=22")
+            raise SrvError(f"sites/{domain}/site.env: missing NODE", "a nextjs site needs Node, for example NODE=22")
         if not re.fullmatch(r"[1-9]\d{3,4}", port) or not 1024 < int(port) < 65536:
-            raise SrvError(f"sites/{domain}/site.env: PORT={port or '(manca)'} non valido",
-                           "la porta locale di Next.js, una per sito, per esempio PORT=3000")
+            raise SrvError(f"sites/{domain}/site.env: invalid PORT={port or '(missing)'}",
+                           "the local port of Next.js, one per site, for example PORT=3000")
     elif port:
-        raise SrvError(f"sites/{domain}/site.env: PORT vale solo per i siti nextjs")
+        raise SrvError(f"sites/{domain}/site.env: PORT only applies to nextjs sites")
     workers = env.get("WORKERS", "on")
     if workers not in ("on", "off"):
-        raise SrvError(f"sites/{domain}/site.env: WORKERS={workers} non valido", "WORKERS=off, oppure niente")
+        raise SrvError(f"sites/{domain}/site.env: invalid WORKERS={workers}", "WORKERS=off, or nothing")
     redis = env.get("REDIS", "off")
     if redis not in ("on", "off"):
-        raise SrvError(f"sites/{domain}/site.env: REDIS={redis} non valido", "REDIS=on, oppure niente")
+        raise SrvError(f"sites/{domain}/site.env: invalid REDIS={redis}", "REDIS=on, or nothing")
     redis_memory = env.get("REDIS_MEMORY") or "128mb"
     if not re.fullmatch(r"[1-9]\d{0,4}(mb|gb)", redis_memory):
-        raise SrvError(f"sites/{domain}/site.env: REDIS_MEMORY={redis_memory} non valido", "per esempio REDIS_MEMORY=128mb")
+        raise SrvError(f"sites/{domain}/site.env: invalid REDIS_MEMORY={redis_memory}", "for example REDIS_MEMORY=128mb")
     paths, exclude = [], []
     for item in env.get("MIGRATE_PATHS", "").split():
         path = item[1:] if item.startswith("!") else item
         parts = path.split("/")
         if _bad_path(path) or path == ".env" or parts[0] in ("database", "vendor", "node_modules"):
-            raise SrvError(f"sites/{domain}/site.env: MIGRATE_PATHS: {item} non valido",
-                           "percorsi relativi alla cartella del sito, per esempio pipeline/data; !pipeline/data/cache per escludere")
+            raise SrvError(f"sites/{domain}/site.env: MIGRATE_PATHS: invalid {item}",
+                           "paths relative to the site folder, for example pipeline/data; !pipeline/data/cache to exclude")
         (exclude if item.startswith("!") else paths).append(path)
     return Site(
         domain=domain,
@@ -276,9 +276,9 @@ def list_domains() -> list[str]:
 def load_server() -> dict[str, str]:
     path = os.path.join(PROJECT, "server.env")
     if not os.path.isfile(path):
-        raise SrvError(f"manca server.env in {PROJECT}", "crealo con HOST=<ip del server>, oppure ORBIT_PROJECT=<cartella del progetto>")
+        raise SrvError(f"server.env is missing in {PROJECT}", "create it with HOST=<server ip>, or set ORBIT_PROJECT=<project folder>")
     env = parse_env(read(path), "server.env")
     if not env.get("HOST"):
-        raise SrvError("server.env: manca HOST")
+        raise SrvError("server.env: HOST is missing")
     env.setdefault("SSH_USER", "root")
     return env

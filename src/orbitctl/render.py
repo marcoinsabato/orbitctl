@@ -1,5 +1,5 @@
-"""I modelli: sostituisce $VAR e ${VAR} solo per le variabili del sito, come envsubst con l'elenco.
-Tutto il resto ($uri di nginx, ${HOME} di bash...) resta com'è."""
+"""Templates: replaces $VAR and ${VAR} only for the site's variables, like envsubst with a list.
+Everything else (nginx's $uri, bash's ${HOME}...) stays as it is."""
 from __future__ import annotations
 
 import re

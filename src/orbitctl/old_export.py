@@ -1,9 +1,9 @@
-"""I dati di un sito dal vecchio server, come tar su stdout. Gira lì, come root, mandato da orbit:
-python3 - <cartella del sito> [--down <utente> <php>] [--mysql <database>] < old_export.py
+"""A site's data from the old server, as a tar on stdout. Runs there, as root, sent by orbit:
+python3 - <site folder> [--down <user> <php>] [--mysql <database>] < old_export.py
 
-Nel tar: .env, una copia coerente di ogni database/*.sqlite (backup di SQLite, non il file
-mentre è in uso), il dump MySQL compresso (database/mysql.sql.gz), storage/app e i percorsi in più
-di MIGRATE_PATHS (--path, --exclude). Niente link simbolici. Deve funzionare con Python 3.10."""
+In the tar: .env, a consistent copy of each database/*.sqlite (an SQLite backup, not the file
+while in use), the compressed MySQL dump (database/mysql.sql.gz), storage/app and the extra
+paths of MIGRATE_PATHS (--path, --exclude). No symbolic links. Must work with Python 3.10."""
 from __future__ import annotations
 
 import glob
@@ -60,7 +60,7 @@ def main(argv: list[str]) -> int:
             dst.close()
             tar.add(copy, arcname=f"database/{os.path.basename(path)}")
         if "--mysql" in argv:
-            # come root con auth_socket; --single-transaction: il sito resta acceso durante il dump
+            # as root with auth_socket; --single-transaction: the site stays up during the dump
             name = argv[argv.index("--mysql") + 1]
             dump = os.path.join(tmp, "mysql.sql.gz")
             proc = subprocess.Popen(["mysqldump", "--single-transaction", "--quick", "--routines", "--triggers",
@@ -71,7 +71,7 @@ def main(argv: list[str]) -> int:
                 shutil.copyfileobj(proc.stdout, gz, 1 << 20)
             err = proc.stderr.read().decode()
             if proc.wait() != 0:
-                sys.stderr.write(f"mysqldump {name} fallito: {err}")
+                sys.stderr.write(f"mysqldump {name} failed: {err}")
                 return 1
             tar.add(dump, arcname="database/mysql.sql.gz")
         add_tree(tar, app, "storage/app")

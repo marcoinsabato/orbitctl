@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Deploy di ${DOMAIN}. Lo lancia GitHub Actions al push, o orbit deploy.
-# Le variabili di site.env (DOMAIN, BRANCH, PORT) le riempie orbit apply.
+# Deploy of ${DOMAIN}. GitHub Actions runs it on push, or orbit deploy.
+# orbit apply fills in the site.env variables (DOMAIN, BRANCH, PORT).
 set -euo pipefail
-# node, npm e python della versione del sito (NODE e PYTHON in site.env), messi lì da orbit apply
+# node, npm and python of the site's version (NODE and PYTHON in site.env), put there by orbit apply
 export PATH="$HOME/bin:$PATH"
 cd ~/${DOMAIN}
 
 git pull --ff-only origin ${BRANCH}
-# la build legge il .env (NEXT_PUBLIC_* finiscono nel bundle): una variabile cambiata vuole un deploy
+# the build reads the .env (NEXT_PUBLIC_* end up in the bundle): a changed variable needs a deploy
 npm ci
 npm run build
-# next start tiene in memoria la build vecchia: si ferma il processo sulla porta del sito e
-# supervisor lo riaccende con la build nuova (al primo deploy non c'è ancora: lo accende orbit deploy)
+# next start keeps the old build in memory: the process on the site's port is stopped and
+# supervisor starts it again with the new build (on the first deploy it is not running yet: orbit deploy starts it)
 fuser -k -TERM ${PORT}/tcp || true
 
 echo "${DOMAIN}: deploy fatto."

@@ -1,5 +1,5 @@
-"""Lo stato desiderato di un sito sul server: plan lo confronta con il sistema, apply lo sistema.
-Gira solo sul server, come root."""
+"""The desired state of a site on the server: plan compares it with the system, apply makes it so.
+Runs only on the server, as root."""
 from __future__ import annotations
 
 import contextlib
@@ -33,7 +33,7 @@ def _mode(path: str) -> int:
 
 
 def _tmp(path: str) -> str:
-    # nascosto: nginx, supervisor e cron non leggono i file che cominciano con un punto
+    # hidden: nginx, supervisor and cron do not read files starting with a dot
     return os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.srv-tmp")
 
 
@@ -62,7 +62,7 @@ def _restore(path: str, snap) -> None:
 
 
 class Resource:
-    """Una cosa sul server con lo stato che deve avere. service: cosa ricaricare se cambia."""
+    """Something on the server with the state it must have. service: what to reload if it changes."""
 
     service: str | None = None
 
@@ -70,7 +70,7 @@ class Resource:
         self.path = path
 
     def check(self) -> list[str]:
-        """Le differenze rispetto allo stato desiderato; vuota se è già a posto."""
+        """The differences from the desired state; empty if it is already right."""
         raise NotImplementedError
 
     def action(self) -> str:
@@ -103,16 +103,16 @@ class File(Resource):
 
     def check(self):
         if not os.path.lexists(self.path):
-            return ["nuovo file"]
+            return ["new file"]
         if os.path.islink(self.path) or not os.path.isfile(self.path):
-            return ["non è un file normale: verrà sostituito"]
+            return ["not a regular file: it will be replaced"]
         out = []
         if self._current() != self.content:
-            out.append("contenuto")
+            out.append("content")
         if _mode(self.path) != self.mode:
-            out.append(f"permessi {_mode(self.path):o} invece di {self.mode:o}")
+            out.append(f"mode {_mode(self.path):o} instead of {self.mode:o}")
         if _owner(self.path) != (self.owner, self.group):
-            out.append("proprietario {}:{} invece di {}:{}".format(*_owner(self.path), self.owner, self.group))
+            out.append("owner {}:{} instead of {}:{}".format(*_owner(self.path), self.owner, self.group))
         return out
 
     def action(self):
@@ -123,7 +123,7 @@ class File(Resource):
         new = self.content.decode("utf-8")
         if old == new:
             return None
-        return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "attuale", "nuovo"))
+        return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "current", "new"))
 
     def apply(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -142,11 +142,11 @@ class Link(Resource):
 
     def check(self):
         if not os.path.lexists(self.path):
-            return [f"nuovo link a {self.target}"]
+            return [f"new link to {self.target}"]
         if not os.path.islink(self.path):
-            return [f"non è un link: verrà sostituito da un link a {self.target}"]
+            return [f"not a link: it will be replaced by a link to {self.target}"]
         current = os.readlink(self.path)
-        return [] if current == self.target else [f"punta a {current} invece di {self.target}"]
+        return [] if current == self.target else [f"points to {current} instead of {self.target}"]
 
     def action(self):
         return "update" if os.path.lexists(self.path) else "create"
@@ -166,12 +166,12 @@ class Dir(Resource):
 
     def check(self):
         if not os.path.isdir(self.path):
-            return ["nuova cartella"]
+            return ["new folder"]
         out = []
         if _mode(self.path) != self.mode:
-            out.append(f"permessi {_mode(self.path):o} invece di {self.mode:o}")
+            out.append(f"mode {_mode(self.path):o} instead of {self.mode:o}")
         if _owner(self.path) != (self.owner, self.group):
-            out.append("proprietario {}:{} invece di {}:{}".format(*_owner(self.path), self.owner, self.group))
+            out.append("owner {}:{} instead of {}:{}".format(*_owner(self.path), self.owner, self.group))
         return out
 
     def action(self):
@@ -195,7 +195,7 @@ class Absent(Resource):
         self.service = service
 
     def check(self):
-        return ["da togliere"] if os.path.lexists(self.path) else []
+        return ["to remove"] if os.path.lexists(self.path) else []
 
     def action(self):
         return "delete"
@@ -203,12 +203,12 @@ class Absent(Resource):
     def diff(self):
         if os.path.isfile(self.path) and not os.path.islink(self.path):
             old = read(self.path)
-            return "".join(difflib.unified_diff(old.splitlines(True), [], "attuale", "nuovo"))
+            return "".join(difflib.unified_diff(old.splitlines(True), [], "current", "new"))
         return None
 
     def apply(self):
         if os.path.isdir(self.path) and not os.path.islink(self.path):
-            os.rmdir(self.path)  # solo se vuota: i file dentro sono risorse a parte
+            os.rmdir(self.path)  # only if empty: the files inside are separate resources
         else:
             os.remove(self.path)
 
@@ -225,7 +225,7 @@ class Absent(Resource):
 
 
 class Mode(Resource):
-    """Permessi di un file che orbit non scrive (.env, database): solo se esiste."""
+    """Mode of a file orbit does not write (.env, database): only if it exists."""
 
     def __init__(self, path, mode):
         super().__init__(path)
@@ -234,7 +234,7 @@ class Mode(Resource):
     def check(self):
         if not os.path.exists(self.path) or _mode(self.path) == self.mode:
             return []
-        return [f"permessi {_mode(self.path):o} invece di {self.mode:o}"]
+        return [f"mode {_mode(self.path):o} instead of {self.mode:o}"]
 
     def apply(self):
         os.chmod(self.path, self.mode)
@@ -248,15 +248,15 @@ class Mode(Resource):
 
 class Member(Resource):
     def __init__(self, user, group, service=None):
-        super().__init__(f"gruppo {group}")
+        super().__init__(f"group {group}")
         self.user, self.group, self.service = user, group, service
 
     def check(self):
         try:
             members = grp.getgrnam(self.group).gr_mem
         except KeyError:
-            raise SrvError(f"il gruppo {self.group} non esiste", "rilancia bootstrap.sh")
-        return [] if self.user in members else [f"{self.user} da aggiungere al gruppo"]
+            raise SrvError(f"group {self.group} does not exist", "run bootstrap.sh again")
+        return [] if self.user in members else [f"{self.user} to add to the group"]
 
     def action(self):
         return "create"
@@ -276,7 +276,7 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
 
 
 def authorized_keys(user: str) -> str:
-    """Le chiavi di keys/*.pub, ognuna limitata al deploy del sito (restrict,command=)."""
+    """The keys in keys/*.pub, each one restricted to the site's deploy (restrict,command=)."""
     opts = f'restrict,command="/opt/deploy/{user}.sh"'
     lines = []
     for path in sorted(glob.glob(os.path.join(PROJECT, "keys", "*.pub"))):
@@ -286,9 +286,9 @@ def authorized_keys(user: str) -> str:
     return "".join(lines)
 
 
-# Nel modello, dentro il server HTTPS: qui va sites/<dominio>/nginx-extra.conf, se c'è
+# In the template, inside the HTTPS server: sites/<domain>/nginx-extra.conf goes here, if present
 NGINX_EXTRA = "    # [nginx-extra]\n"
-# Nel modello, subito dopo: qui vanno le location del tipo di sito, templates/types/<tipo>/nginx-locations.conf
+# In the template, right after: the site type's locations go here, templates/types/<type>/nginx-locations.conf
 NGINX_LOCATIONS = "    # [locations]\n"
 
 
@@ -296,15 +296,15 @@ def _nginx_extra(site: Site, nginx: str, extra: str | None) -> str:
     if extra is None:
         return nginx.replace(NGINX_EXTRA, "")
     if NGINX_EXTRA not in nginx:
-        raise SrvError(f"sites/{site.domain}/nginx-extra.conf: nel nginx.conf del sito manca la riga "
-                       f"'{NGINX_EXTRA.strip()}'", "aggiungila dove va il contenuto, oppure mettilo direttamente in nginx.conf")
+        raise SrvError(f"sites/{site.domain}/nginx-extra.conf: the site's nginx.conf is missing the line "
+                       f"'{NGINX_EXTRA.strip()}'", "add it where the content belongs, or put the content straight into nginx.conf")
     lines = [f"    {line}" if line.strip() else line for line in extra.rstrip("\n").split("\n")]
-    block = f"    # da sites/{site.domain}/nginx-extra.conf\n" + "\n".join(lines) + "\n\n"
+    block = f"    # from sites/{site.domain}/nginx-extra.conf\n" + "\n".join(lines) + "\n\n"
     return nginx.replace(NGINX_EXTRA, block)
 
 
 def site_files(site: Site) -> dict[str, str | None]:
-    """Il contenuto dei file generati per il sito, da modelli e sites/<dominio>/. Non legge il server."""
+    """The content of the files generated for the site, from templates and sites/<domain>/. Does not read the server."""
     v = site.vars()
 
     def own(name):
@@ -318,22 +318,22 @@ def site_files(site: Site) -> dict[str, str | None]:
         locations = template(f"types/{site.type}/nginx-locations.conf")
         return template("nginx.conf").replace(NGINX_LOCATIONS, locations)
 
-    # REDIS=on: il programma di Redis va in testa al file di supervisor del sito, anche con WORKERS=off
+    # REDIS=on: the Redis program goes at the top of the site's supervisor file, even with WORKERS=off
     programs = [template("redis-program.conf")] if site.redis else []
-    # Next.js: il processo è il sito, acceso anche con WORKERS=off
+    # Next.js: the process is the site, on even with WORKERS=off
     if site.type == "nextjs":
         programs.append(template("types/nextjs/program.conf"))
     if site.workers and own("supervisor.conf") is not None:
         programs.append(own("supervisor.conf"))
     deploy = own("deploy.sh")
     if deploy is None:
-        raise SrvError(f"manca sites/{site.domain}/deploy.sh")
+        raise SrvError(f"sites/{site.domain}/deploy.sh is missing")
     nginx = own("nginx.conf")
     return {
         "nginx": _nginx_extra(site, nginx if nginx is not None else nginx_template(), own("nginx-extra.conf")),
-        # solo laravel e php hanno un pool PHP-FPM
+        # only laravel and php have a PHP-FPM pool
         "pool": template("fpm.conf") + (own("php.conf") or "") if site.uses_php else None,
-        # WORKERS=off: processi e cron spenti, per esempio finché il sito vero è ancora sul vecchio server
+        # WORKERS=off: programs and crons off, for example while the real site is still on the old server
         "supervisor": "\n".join(programs) if programs else None,
         "cron": own("cron") if site.workers else None,
         "deploy": deploy,
@@ -344,7 +344,7 @@ def site_files(site: Site) -> dict[str, str | None]:
 
 
 def port_taken(site: Site) -> str | None:
-    """L'altro sito con la stessa PORT, se c'è: due Next.js sulla stessa porta, uno non parte."""
+    """The other site with the same PORT, if any: two Next.js on the same port, one does not start."""
     if not site.port:
         return None
     for domain in list_domains():
@@ -357,41 +357,41 @@ def site_resources(site: Site) -> list[Resource]:
     from . import runtimes
 
     if site.uses_php and not os.path.isdir(f"/etc/php/{site.php}/fpm"):
-        raise SrvError(f"PHP {site.php} non è installato", f"orbit php install {site.php}")
+        raise SrvError(f"PHP {site.php} is not installed", f"orbit php install {site.php}")
     if site.php and not site.uses_php and not os.path.isfile(f"/usr/bin/php{site.php}"):
-        raise SrvError(f"PHP {site.php} non è installato", f"orbit php install {site.php}, oppure togli PHP da site.env")
+        raise SrvError(f"PHP {site.php} is not installed", f"orbit php install {site.php}, or remove PHP from site.env")
     other = port_taken(site)
     if other:
-        raise SrvError(f"PORT={site.port} è già di {other}", f"un'altra porta in sites/{site.domain}/site.env")
+        raise SrvError(f"PORT={site.port} already belongs to {other}", f"another port in sites/{site.domain}/site.env")
     bins = {}
     if site.node:
         if not os.path.isfile(f"{runtimes.NODE_DIR}/{site.node}/bin/node"):
-            raise SrvError(f"Node {site.node} non è installato", f"orbit node install {site.node}")
-        # dal link /opt/node/<major>: un aggiornamento di patch non cambia niente qui
+            raise SrvError(f"Node {site.node} is not installed", f"orbit node install {site.node}")
+        # from the /opt/node/<major> link: a patch update changes nothing here
         bins.update({n: f"{runtimes.NODE_DIR}/{site.node}/bin/{n}" for n in ("node", "npm", "npx")})
     if site.python:
         exe = runtimes.python_path(site.python)
         if exe is None:
-            raise SrvError(f"Python {site.python} non è installato", f"orbit python install {site.python}")
+            raise SrvError(f"Python {site.python} is not installed", f"orbit python install {site.python}")
         bins.update({"python": exe, "python3": exe})
     if site.redis and not os.path.isfile(REDIS_SERVER):
-        raise SrvError("Redis non è installato", "orbit redis install")
+        raise SrvError("Redis is not installed", "orbit redis install")
     try:
         pwd.getpwnam(site.user)
     except KeyError:
-        raise SrvError(f"l'utente {site.user} non esiste: il sito non è ancora creato sul server",
+        raise SrvError(f"user {site.user} does not exist: the site is not created on the server yet",
                        f"orbit site create {site.domain}")
     files = site_files(site)
     res: list[Resource] = []
 
-    # isolamento: gli altri siti non entrano nella home; nginx (www-data) sì, dal gruppo del sito
+    # isolation: other sites cannot enter the home; nginx (www-data) can, through the site's group
     res.append(Mode(site.home, 0o750))
     res.append(Member("www-data", site.user, service="nginx-restart"))
-    # segreti e database: solo l'utente del sito, neanche nginx
+    # secrets and database: only the site's user, not even nginx
     for path in [f"{site.app}/.env"] + sorted(glob.glob(f"{site.app}/database/*.sqlite")):
         res.append(Mode(path, 0o600))
 
-    # certificato: Let's Encrypt se c'è (orbit cert), altrimenti autofirmato per le prove
+    # certificate: Let's Encrypt if present (orbit cert), otherwise self-signed for testing
     certs = f"/etc/nginx/certs/{site.domain}"
     live = f"/etc/letsencrypt/live/{site.domain}"
     if os.path.isdir(live):
@@ -403,21 +403,21 @@ def site_resources(site: Site) -> list[Resource]:
     res.append(File(f"/etc/nginx/sites-enabled/{site.domain}.conf", files["nginx"], service="nginx"))
     if files["pool"] is not None:
         res.append(File(f"/etc/php/{site.php}/fpm/pool.d/{site.user}.conf", files["pool"], service=f"php{site.php}"))
-    # cambio di versione, o un sito senza PHP-FPM (static, nextjs): i pool in più vanno tolti
+    # version change, or a site without PHP-FPM (static, nextjs): the extra pools are removed
     for pool in sorted(glob.glob(f"/etc/php/*/fpm/pool.d/{site.user}.conf")):
         version = pool.split("/")[3]
         if version != site.php or files["pool"] is None:
             res.append(Absent(pool, service=f"php{version}"))
-    # php della versione del sito per la shell dell'utente (sudo -u <utente> -i); niente PHP in site.env, niente php
+    # php of the site's version for the user's shell (sudo -u <user> -i); no PHP in site.env, no php
     res.append(Dir(f"{site.home}/bin", owner=site.user, group=site.user))
     php_link = f"{site.home}/bin/php"
     res.append(Link(php_link, f"/usr/bin/php{site.php}") if site.php else Absent(php_link))
-    # node, npm, npx e python della versione del sito (NODE, PYTHON): deploy.sh mette ~/bin nel PATH
+    # node, npm, npx and python of the site's version (NODE, PYTHON): deploy.sh puts ~/bin in the PATH
     for name in ("node", "npm", "npx", "python", "python3"):
         path = f"{site.home}/bin/{name}"
         res.append(Link(path, bins[name]) if name in bins else Absent(path))
 
-    # Redis del sito: configurazione di root (l'utente non cambia il limite di memoria), dati nella home
+    # the site's Redis: root-owned configuration (the user cannot change the memory limit), data in the home
     redis_conf = f"{REDIS_CONF_DIR}/{site.user}.conf"
     if files["redis"] is not None:
         res += [Dir(REDIS_CONF_DIR), File(redis_conf, files["redis"], service=f"redis:{site.user}"),
@@ -430,15 +430,15 @@ def site_resources(site: Site) -> list[Resource]:
         res.append(File(supervisor, files["supervisor"], service="supervisor"))
     else:
         res.append(Absent(supervisor, service="supervisor"))
-    # il nome in /etc/cron.d non può avere punti: si usa l'utente del sito
+    # the name in /etc/cron.d cannot contain dots: the site's user is used
     cron = f"/etc/cron.d/{site.user}"
     res.append(File(cron, files["cron"]) if files["cron"] is not None else Absent(cron))
     res.append(File(f"/etc/logrotate.d/srv-{site.user}", files["logrotate"]))
 
-    # deploy: di root e fuori dalla home, l'utente lo esegue ma non lo può cambiare
+    # deploy: root-owned and outside the home, the user runs it but cannot change it
     res += [Dir("/opt/deploy"), File(f"/opt/deploy/{site.user}.sh", files["deploy"], mode=0o755),
             Absent(f"{site.home}/deploy.sh")]
-    # chi può lanciare il deploy da fuori: file di root, letto da sshd per il gruppo sites (bootstrap.sh)
+    # who can start the deploy from outside: root-owned file, read by sshd for the sites group (bootstrap.sh)
     res += [Member(site.user, "sites"), File(f"/etc/ssh/authorized_keys/{site.user}", files["authorized_keys"]),
             Absent(f"{site.home}/.ssh/authorized_keys")]
     return res
@@ -463,7 +463,7 @@ def plan_json(site: Site, changes) -> dict:
 def warnings(site: Site) -> list[str]:
     out = []
     if not authorized_keys(site.user):
-        out.append("keys/ è vuota: il deploy da GitHub Actions non potrà entrare")
+        out.append("keys/ is empty: the deploy from GitHub Actions will not get in")
     return out
 
 
@@ -475,13 +475,13 @@ def _test(services: set[str]) -> None:
     for cmd in tests:
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
-            raise SrvError(f"{' '.join(cmd)} fallito:\n{(r.stdout + r.stderr).strip()}")
+            raise SrvError(f"{' '.join(cmd)} failed:\n{(r.stdout + r.stderr).strip()}")
 
 
 def _reload(services: set[str]) -> list[str]:
     done = []
     if "nginx-restart" in services:
-        # un gruppo nuovo per www-data: nginx lo vede solo con un restart
+        # a new group for www-data: nginx sees it only after a restart
         _run(["systemctl", "restart", "nginx"])
         done.append("nginx (restart)")
     elif "nginx" in services:
@@ -495,14 +495,14 @@ def _reload(services: set[str]) -> list[str]:
         _run(["supervisorctl", "reread"])
         _run(["supervisorctl", "update"])
         done.append("supervisor")
-    # configurazione di Redis cambiata: supervisor non se ne accorge, il programma è lo stesso
+    # Redis configuration changed: supervisor does not notice, the program is the same
     for s in sorted(services):
         if s.startswith("redis:"):
             name = f"{s[len('redis:'):]}-redis"
             r = subprocess.run(["supervisorctl", "restart", name], capture_output=True, text=True)
             if r.returncode != 0:
-                raise SrvError(f"{name} non riparte: {(r.stdout + r.stderr).strip()}",
-                               f"orbit logs <sito> redis; i file sono già applicati")
+                raise SrvError(f"{name} does not restart: {(r.stdout + r.stderr).strip()}",
+                               f"orbit logs <site> redis; the files are already applied")
             done.append(name)
     return done
 
@@ -516,7 +516,7 @@ def _locked():
 
 
 def _transaction(changes: list, what: str) -> list[str]:
-    """Applica le modifiche e ricarica i servizi. Se un test fallisce rimette i file com'erano, senza ricaricare."""
+    """Applies the changes and reloads the services. If a test fails it puts the files back as they were, without reloading."""
     snapshots = [(r, r.snapshot()) for r, _ in changes]
     services = {r.service for r, _ in changes if r.service}
     try:
@@ -527,9 +527,9 @@ def _transaction(changes: list, what: str) -> list[str]:
         for r, snap in reversed(snapshots):
             r.restore(snap)
         if isinstance(e, SrvError):
-            e.message += "\nfile rimessi com'erano, nessun servizio ricaricato"
+            e.message += "\nfiles put back as they were, no service reloaded"
             raise
-        raise SrvError(f"{what} fallito: {e}; file rimessi com'erano")
+        raise SrvError(f"{what} failed: {e}; files put back as they were")
     return _reload(services)
 
 
@@ -542,7 +542,7 @@ def apply(site: Site) -> tuple[list, list[str]]:
 
 
 def removal(site: Site) -> list[tuple[Resource, list[str]]]:
-    """Quello che orbit apply ha scritto per il sito fuori dalla home, da togliere. Utente e home restano."""
+    """What orbit apply wrote for the site outside the home, to remove. User and home stay."""
     certs = f"/etc/nginx/certs/{site.domain}"
     res: list[Resource] = [
         Absent(f"/etc/supervisor/conf.d/{site.user}.conf", service="supervisor"),
@@ -572,7 +572,7 @@ def remove(site: Site) -> tuple[list, list[str]]:
 
 def commit() -> str:
     path = os.path.join(PROJECT, ".srv-commit")
-    return read(path).strip() if os.path.isfile(path) else "sconosciuto"
+    return read(path).strip() if os.path.isfile(path) else "unknown"
 
 
 def applied() -> dict:

@@ -1,6 +1,6 @@
-"""orbit site new|create|migrate, dal Mac. new scrive sites/<dominio>/; create e migrate
-preparano sul Mac quello che serve (deploy key su GitHub, dati dal vecchio server) e il
-resto lo fa orbit --local sul server (ops.py)."""
+"""orbit site new|create|migrate, from your computer. new writes sites/<domain>/; create and migrate
+prepare locally what is needed (deploy key on GitHub, data from the old server) and orbit --local
+does the rest on the server (ops.py)."""
 from __future__ import annotations
 
 import json
@@ -22,12 +22,12 @@ _BLOCK = re.compile(r"^# \[(/?)([a-z]+)\]$")
 # --- new --------------------------------------------------------------------
 
 def default_user(domain: str) -> str:
-    """Il dominio senza estensione, con i punti in trattini: staging.shop.example.net -> staging-shop-example."""
+    """The domain without its extension, dots turned into dashes: staging.shop.example.net -> staging-shop-example."""
     return domain.rsplit(".", 1)[0].replace(".", "-")[:32]
 
 
 def blocks(text: str, enabled: set[str]) -> str:
-    """Tiene le righe tra '# [nome]' e '# [/nome]' solo se nome è in enabled; toglie i marcatori."""
+    """Keeps the lines between '# [name]' and '# [/name]' only if name is in enabled; removes the markers."""
     out, skip = [], []
     for line in text.splitlines(True):
         m = _BLOCK.match(line.rstrip("\n"))
@@ -42,11 +42,11 @@ def blocks(text: str, enabled: set[str]) -> str:
     return "".join(out)
 
 
-# la versione di Node dei siti nuovi con npm o SSR (orbit node install 22)
+# the Node version of new sites with npm or SSR (orbit node install 22)
 DEFAULT_NODE = "22"
 
-# worker e cron girano già sul vecchio server: due copie farebbero gli stessi job (docs/site.md)
-_WORKERS_OFF = "# processi e cron spenti finché il sito è anche sul vecchio server: via al cambio DNS\nWORKERS=off\n"
+# workers and crons already run on the old server: two copies would run the same jobs (docs/site.md)
+_WORKERS_OFF = "# programs and crons off while the site is also on the old server: turn them on at the DNS switch\nWORKERS=off\n"
 
 
 def _cert_email() -> str:
@@ -55,7 +55,7 @@ def _cert_email() -> str:
     return ""
 
 
-# la prima porta per Next.js; i siti dopo prendono la successiva libera
+# the first port for Next.js; later sites take the next free one
 FIRST_PORT = 3000
 
 
@@ -69,20 +69,20 @@ def free_port() -> str:
 
 def _check_type(kind: str, php: str | None, db: str | None, ssr: bool, storage_link: bool,
                 webroot: str | None, port: str | None) -> None:
-    """Le opzioni di site new che non valgono per il tipo di sito."""
+    """The site new options that do not apply to the site type."""
     if kind not in TYPES:
-        raise SrvError(f"--type {kind} non valido", f"uno tra {', '.join(TYPES)}")
+        raise SrvError(f"invalid --type {kind}", f"one of {', '.join(TYPES)}")
     if php and kind not in PHP_TYPES:
-        raise SrvError(f"--php non serve per un sito {kind}", "PHP solo per laravel e php")
+        raise SrvError(f"--php is not needed for a {kind} site", "PHP only for laravel and php")
     if db and kind == "static":
-        raise SrvError("--db non serve per un sito static")
+        raise SrvError("--db is not needed for a static site")
     for flag, on in (("--ssr", ssr), ("--storage-link", storage_link)):
         if on and kind != "laravel":
-            raise SrvError(f"{flag} vale solo per i siti laravel")
+            raise SrvError(f"{flag} only applies to laravel sites")
     if webroot and kind not in ("php", "static"):
-        raise SrvError(f"--webroot vale solo per i siti php e static", "Laravel e Next.js usano public/")
+        raise SrvError(f"--webroot only applies to php and static sites", "Laravel and Next.js use public/")
     if port and kind != "nextjs":
-        raise SrvError("--port vale solo per i siti nextjs")
+        raise SrvError("--port only applies to nextjs sites")
 
 
 def new(domain: str, from_old: bool = False, user: str | None = None, php: str | None = None,
@@ -91,11 +91,11 @@ def new(domain: str, from_old: bool = False, user: str | None = None, php: str |
         storage_link: bool = False, kind: str = "laravel", webroot: str | None = None,
         port: str | None = None) -> dict:
     if not _DOMAIN.fullmatch(domain):
-        raise SrvError(f"dominio non valido: {domain}")
+        raise SrvError(f"invalid domain: {domain}")
     _check_type(kind, php, db, ssr, storage_link, webroot, port)
     site_dir = os.path.join(SITES_DIR, domain)
     if os.path.exists(site_dir):
-        raise SrvError(f"sites/{domain}/ esiste già", f"modifica i file a mano, oppure orbit plan {domain}")
+        raise SrvError(f"sites/{domain}/ already exists", f"edit the files by hand, or orbit plan {domain}")
 
     info = old.find(domain) if from_old else None
     notes = []
@@ -111,16 +111,16 @@ def new(domain: str, from_old: bool = False, user: str | None = None, php: str |
         "CERT_EMAIL": cert_email or _cert_email(),
     }
     if not values["REPO"]:
-        raise SrvError("manca il repository", "--repo git@github.com:<utente>/<repo>.git")
+        raise SrvError("the repository is missing", "--repo git@github.com:<user>/<repo>.git")
     if not values["CERT_EMAIL"]:
-        raise SrvError("manca l'email per Let's Encrypt", "--cert-email <email>")
+        raise SrvError("the email for Let's Encrypt is missing", "--cert-email <email>")
     taken = {load_site(d).user: d for d in list_domains()}
     if values["SITE_USER"] in taken:
-        raise SrvError(f"l'utente {values['SITE_USER']} è già di {taken[values['SITE_USER']]}", "--user <altro nome>")
+        raise SrvError(f"user {values['SITE_USER']} already belongs to {taken[values['SITE_USER']]}", "--user <other name>")
     if kind == "nextjs":
         ports = {load_site(d).port: d for d in list_domains()}
         if port and port in ports:
-            raise SrvError(f"la porta {port} è già di {ports[port]}", "--port <altra porta>, oppure niente per la prima libera")
+            raise SrvError(f"port {port} already belongs to {ports[port]}", "--port <other port>, or nothing for the first free one")
         port = port or free_port()
 
     supervisor = cron = nginx_extra = None
@@ -129,31 +129,31 @@ def new(domain: str, from_old: bool = False, user: str | None = None, php: str |
         supervisor, cron = old.supervisor_conf(info), old.cron_file(info)
         nginx_extra, nginx_notes = old.nginx_extra_conf(info)
         notes += nginx_notes
-        # SSR di Inertia: solo Laravel
+        # Inertia SSR: Laravel only
         ssr = kind == "laravel" and (ssr or info["ssr"] or "${SITE_USER}-ssr]" in (supervisor or ""))
         queue = "queue:work" in (supervisor or "")
         storage_link = storage_link or info.get("storage_link", False)
         sqlite = info["db"] == "sqlite"
         if info["db"] == "mysql":
             db = db or "mysql"
-            notes.append(f"usa MySQL ({info['db_name']}): site create crea il database, site migrate copia i dati")
+            notes.append(f"uses MySQL ({info['db_name']}): site create creates the database, site migrate copies the data")
         elif info["db"] not in ("sqlite", "?"):
-            notes.append(f"usa {info['db']}: orbit gestisce solo SQLite e MySQL")
+            notes.append(f"uses {info['db']}: orbit only handles SQLite and MySQL")
         if info["package_json"] and not (npm or ssr) and kind != "nextjs":
-            notes.append("c'è package.json: se gli asset non sono nel repository, rilancia con --npm")
+            notes.append("there is a package.json: if the assets are not in the repository, run again with --npm")
         if "queue:work" in (cron or ""):
-            notes.append("il cron lancia queue:work: meglio un worker in supervisor.conf")
+            notes.append("the cron runs queue:work: better a worker in supervisor.conf")
         if supervisor or cron:
-            notes.append("WORKERS=off in site.env: processi e cron partono solo quando lo togli, al cambio DNS")
+            notes.append("WORKERS=off in site.env: programs and crons start only when you remove it, at the DNS switch")
         if info["repo"] and not info["repo"].startswith("git@github.com:"):
-            notes.append(f"repository non su GitHub ({info['repo']}): la deploy key va aggiunta a mano")
+            notes.append(f"repository not on GitHub ({info['repo']}): add the deploy key by hand")
     if ssr and "${SITE_USER}-ssr]" not in (supervisor or ""):
         ssr_block = old.program_conf("ssr", "/home/${SITE_USER}/bin/node /home/${SITE_USER}/${DOMAIN}/bootstrap/ssr/app.js")
         supervisor = ssr_block + ("\n" + supervisor if supervisor else "")
 
     if db not in (None, "mysql"):
-        raise SrvError(f"--db {db} non valido", "--db mysql, oppure niente per SQLite")
-    # le parti di deploy.sh: tutte per Laravel, solo npm per php e static (templates/types/<tipo>/deploy.sh)
+        raise SrvError(f"invalid --db {db}", "--db mysql, or nothing for SQLite")
+    # the parts of deploy.sh: all for Laravel, only npm for php and static (templates/types/<type>/deploy.sh)
     enabled = {name for name, on in (("npm", npm or ssr), ("build", npm and not ssr), ("ssr", ssr),
                                     ("sqlite", kind == "laravel" and db != "mysql" and (sqlite or not info)),
                                     ("queue", queue), ("storage", storage_link)) if on}
@@ -163,12 +163,12 @@ def new(domain: str, from_old: bool = False, user: str | None = None, php: str |
         "site.env": render(site_env, values) + ("DB=mysql\n" if db == "mysql" else "")
                     + (f"NODE={DEFAULT_NODE}\n" if node else "")
                     + (f"WEBROOT={webroot.strip('/')}\n" if webroot else "")
-                    + (f"# la porta locale di next start, una per sito\nPORT={port}\n" if kind == "nextjs" else "")
+                    + (f"# the local port of next start, one per site\nPORT={port}\n" if kind == "nextjs" else "")
                     + (_WORKERS_OFF if info and (supervisor or cron) else ""),
         "deploy.sh": blocks(read(template_path(f"types/{kind}/deploy.sh")), enabled),
     }
     if kind == "static" and npm and not webroot:
-        notes.append("con --npm la build va servita da una sua cartella: WEBROOT=dist (o quella del progetto) in site.env")
+        notes.append("with --npm the build must be served from its own folder: WEBROOT=dist (or the project's) in site.env")
     if supervisor:
         files["supervisor.conf"] = supervisor
     if cron:
@@ -199,28 +199,28 @@ def github_repo(url: str) -> str | None:
 
 
 def ensure_deploy_key(repo_url: str, pubkey: str, title: str) -> str:
-    """Aggiunge la chiave del sito alle deploy key del repository, in sola lettura, con gh."""
+    """Adds the site's key to the repository's deploy keys, read only, with gh."""
     repo = github_repo(repo_url)
     if not repo:
-        raise SrvError(f"{repo_url} non è su GitHub: la deploy key va aggiunta a mano", pubkey)
+        raise SrvError(f"{repo_url} is not on GitHub: add the deploy key by hand", pubkey)
     if not shutil.which("gh"):
-        raise SrvError("gh non è installato: la deploy key va aggiunta a mano",
-                       f"su GitHub, {repo} → Settings → Deploy keys, sola lettura:\n  {pubkey}")
+        raise SrvError("gh is not installed: add the deploy key by hand",
+                       f"on GitHub, {repo} → Settings → Deploy keys, read only:\n  {pubkey}")
     r = subprocess.run(["gh", "repo", "deploy-key", "list", "-R", repo, "--json", "key"],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        raise SrvError(f"gh non legge le deploy key di {repo}: {r.stderr.strip()}", "gh auth status")
+        raise SrvError(f"gh cannot read the deploy keys of {repo}: {r.stderr.strip()}", "gh auth status")
     body = pubkey.split()[1]
     if any(body in k["key"] for k in json.loads(r.stdout or "[]")):
-        return "già presente"
+        return "already there"
     with tempfile.NamedTemporaryFile("w", suffix=".pub") as f:
         f.write(pubkey + "\n")
         f.flush()
         r = subprocess.run(["gh", "repo", "deploy-key", "add", f.name, "-R", repo, "-t", title],
                            capture_output=True, text=True)
     if r.returncode != 0:
-        raise SrvError(f"gh non ha aggiunto la deploy key a {repo}: {r.stderr.strip()}", "gh auth status")
-    return "aggiunta"
+        raise SrvError(f"gh did not add the deploy key to {repo}: {r.stderr.strip()}", "gh auth status")
+    return "added"
 
 
 def create(domain: str) -> int:
@@ -230,7 +230,7 @@ def create(domain: str) -> int:
     state = json.loads(remote.capture(server, ["site", "create", domain, "--prepare"]))
     if not state["cloned"]:
         title = f"srv {server['HOST']} {site.user}"
-        print(f"deploy key su GitHub: {ensure_deploy_key(site.repo, state['pubkey'], title)}")
+        print(f"deploy key on GitHub: {ensure_deploy_key(site.repo, state['pubkey'], title)}")
     return remote.run(server, ["site", "create", domain])
 
 
@@ -239,15 +239,15 @@ def create(domain: str) -> int:
 def remove_deploy_key(repo_url: str, title: str) -> str:
     repo = github_repo(repo_url)
     if not repo or not shutil.which("gh"):
-        return f"da togliere a mano dal repository ({title})"
+        return f"remove it from the repository by hand ({title})"
     r = subprocess.run(["gh", "repo", "deploy-key", "list", "-R", repo, "--json", "id,title"],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        return f"gh non legge le deploy key di {repo}: {r.stderr.strip()}"
+        return f"gh cannot read the deploy keys of {repo}: {r.stderr.strip()}"
     ids = [str(k["id"]) for k in json.loads(r.stdout or "[]") if k["title"] == title]
     for key_id in ids:
         subprocess.run(["gh", "repo", "deploy-key", "delete", key_id, "-R", repo], capture_output=True, check=True)
-    return "tolta" if ids else "non c'era"
+    return "removed" if ids else "was not there"
 
 
 def remove(domain: str, yes: bool, purge: bool) -> int:
@@ -257,9 +257,9 @@ def remove(domain: str, yes: bool, purge: bool) -> int:
     code = remote.run(server, ["site", "remove", domain] + (["--yes"] if yes else []) + (["--purge"] if purge else []))
     if code == 0 and yes:
         if purge:
-            # la chiave del sito non esiste più: la deploy key su GitHub non serve
-            print(f"deploy key su GitHub: {remove_deploy_key(site.repo, f'srv {server['HOST']} {site.user}')}")
-        print(f"\nPer finire, se il sito non torna: git rm -r sites/{domain} && git commit -m \"chore: tolto {domain}\"")
+            # the site's key no longer exists: the deploy key on GitHub is not needed
+            print(f"deploy key on GitHub: {remove_deploy_key(site.repo, f'srv {server['HOST']} {site.user}')}")
+        print(f"\nTo finish, if the site is not coming back: git rm -r sites/{domain} && git commit -m \"chore: remove {domain}\"")
     return code
 
 
@@ -272,23 +272,23 @@ def migrate(domain: str, from_user: str | None, overwrite: bool, down: bool) -> 
         info["user"], info["app"] = from_user, f"/home/{from_user}/{domain}"
     mysql = info["db"] == "mysql"
     if info["db"] not in ("sqlite", "mysql", "?"):
-        raise SrvError(f"{domain} usa {info['db']}: orbit site migrate copia solo SQLite e MySQL")
+        raise SrvError(f"{domain} uses {info['db']}: orbit site migrate only copies SQLite and MySQL")
     if mysql and site.db != "mysql":
-        raise SrvError(f"sul vecchio server {domain} usa MySQL, ma in site.env manca DB=mysql",
-                       f"aggiungi DB=mysql in sites/{domain}/site.env, commit, orbit db create {domain}")
+        raise SrvError(f"on the old server {domain} uses MySQL, but site.env has no DB=mysql",
+                       f"add DB=mysql to sites/{domain}/site.env, commit, orbit db create {domain}")
     if mysql and not info["db_name"]:
-        raise SrvError("il .env del vecchio server non dice quale database (DB_DATABASE)")
+        raise SrvError("the old server's .env does not say which database (DB_DATABASE)")
     if not info["has_env"]:
-        raise SrvError(f"sul vecchio server manca {info['app']}/.env", "--from <utente> se il sito è altrove")
+        raise SrvError(f"{info['app']}/.env is missing on the old server", "--from <user> if the site is elsewhere")
     server = load_server()
     remote.ship(server)
     receive = ["site", "receive", domain, "--old-home", f"/home/{info['user']}"] + (["--overwrite"] if overwrite else [])
-    # prima del --down, che spegne il vecchio sito: il sito nuovo deve poter ricevere
+    # before --down, which turns the old site off: the new site must be able to receive
     remote.capture(server, receive + ["--check"])
     if down:
-        print(f"{domain} in manutenzione sul vecchio server (artisan down); per riaccenderlo: artisan up")
+        print(f"{domain} in maintenance mode on the old server (artisan down); to turn it back on: artisan up")
     if site.migrate_paths:
-        print(f"anche {', '.join(site.migrate_paths)}" + (f", tranne {', '.join(site.migrate_exclude)}" if site.migrate_exclude else ""))
+        print(f"also {', '.join(site.migrate_paths)}" + (f", except {', '.join(site.migrate_exclude)}" if site.migrate_exclude else ""))
     return remote.pipe(old.export_command(info, down, info["db_name"] if mysql else None,
                                           site.migrate_paths, site.migrate_exclude),
                        old.export_script(), server, receive)

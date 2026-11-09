@@ -1,7 +1,7 @@
-"""orbit security: firewall, fail2ban, ssh, chiavi, accessi e aggiornamenti del server.
+"""orbit security: the server's firewall, fail2ban, ssh, keys, logins and updates.
 
-Gira sul server, come root, in sola lettura; le uniche azioni sono unban (un IP bloccato da
-fail2ban) e reboot. Delle chiavi ssh mostra solo tipo, impronta e commento.
+Runs on the server, as root, read only; the only actions are unban (an IP blocked by
+fail2ban) and reboot. Of the ssh keys it shows only type, fingerprint and comment.
 """
 from __future__ import annotations
 
@@ -23,15 +23,15 @@ def _run(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
-        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} non installato")
+        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} not installed")
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", "tempo scaduto")
+        return subprocess.CompletedProcess(cmd, 124, "", "timed out")
 
 
-# --- letture (funzioni pure, per i test) -----------------------------------------
+# --- parsing (pure functions, for the tests) ---------------------------------------
 
 def parse_ufw(text: str) -> dict:
-    """ufw status verbose: attivo, politica predefinita, regole (porta, azione, da dove)."""
+    """ufw status verbose: active, default policy, rules (port, action, from where)."""
     active = bool(re.search(r"^Status: active", text, re.M))
     default = re.search(r"^Default: (.+)$", text, re.M)
     rules = []
@@ -59,7 +59,7 @@ def parse_fail2ban(text: str) -> dict:
 
 
 def parse_sshd(text: str) -> dict:
-    """sshd -T: le impostazioni effettive che contano per la sicurezza."""
+    """sshd -T: the effective settings that matter for security."""
     out = {}
     for line in text.splitlines():
         key, _, value = line.partition(" ")
@@ -69,7 +69,7 @@ def parse_sshd(text: str) -> dict:
 
 
 def parse_keys(text: str) -> list[dict]:
-    """ssh-keygen -lf: bit, impronta, commento, tipo. La chiave non serve mostrarla."""
+    """ssh-keygen -lf: bits, fingerprint, comment, type. No need to show the key."""
     out = []
     for line in text.splitlines():
         m = re.match(r"^(\d+) (\S+) (.*?) \((\w+)\)$", line.strip())
@@ -84,7 +84,7 @@ _FAILED = re.compile(r"^(\S+) \S+ sshd(?:-session)?\[\d+\]: (?:Invalid user|Fail
 
 
 def parse_logins(text: str, now: datetime.datetime, last: int = 10) -> dict:
-    """Dal journal di sshd: gli ultimi accessi riusciti e i tentativi falliti delle ultime 24 ore."""
+    """From sshd's journal: the latest successful logins and the failed attempts of the last 24 hours."""
     accepted, failed = [], 0
     since = now - datetime.timedelta(hours=24)
     for line in text.splitlines():
@@ -103,7 +103,7 @@ def parse_logins(text: str, now: datetime.datetime, last: int = 10) -> dict:
     return {"accepted": accepted[-last:][::-1], "failed_24h": failed}
 
 
-# --- sul server -------------------------------------------------------------------
+# --- on the server -------------------------------------------------------------------
 
 def _updates() -> dict:
     out = {"pending": None, "security": None, "last_auto": None, "reboot_required": os.path.exists("/var/run/reboot-required"),
@@ -143,7 +143,7 @@ def unban(ip: str) -> str:
     try:
         ipaddress.ip_address(ip)
     except ValueError:
-        raise SrvError(f"indirizzo non valido: {ip}")
+        raise SrvError(f"invalid address: {ip}")
     r = _run(["fail2ban-client", "set", "sshd", "unbanip", ip])
     if r.returncode != 0:
         raise SrvError(f"fail2ban-client: {(r.stderr or r.stdout).strip()}")
@@ -151,7 +151,7 @@ def unban(ip: str) -> str:
 
 
 def reboot() -> None:
-    """Il riavvio fra 5 secondi, così il comando finisce e ssh si chiude pulito."""
+    """Reboot in 5 seconds, so the command finishes and ssh closes cleanly."""
     r = _run(["systemd-run", "--on-active=5", "--unit=orbit-reboot", "systemctl", "reboot"])
     if r.returncode != 0:
         raise SrvError(f"systemd-run: {(r.stderr or r.stdout).strip()}")

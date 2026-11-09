@@ -1,4 +1,4 @@
-"""I comandi di srv. Sul Mac spedisce il repository e inoltra al server; sul server esegue."""
+"""orbit's commands. From your computer it ships the project and forwards to the server; on the server it runs them."""
 from __future__ import annotations
 
 import argparse
@@ -13,142 +13,142 @@ from .config import TYPES, SrvError, list_domains, load_server, load_site
 
 SERVER_MARKER = "/etc/srv-server"
 
-USAGE = """orbit: gestione del server e dei siti (docs/orbit.md)
+USAGE = """orbit: the server and its sites, managed from files in git
 
-dashboard nel terminale, dal Mac:
-  ui                      mission control: stato di server e siti, comandi con un tasto (Textual, in .venv)
+terminal dashboard, from your computer:
+  ui                      mission control: server and site status, commands on one key (Textual: orbitctl[ui])
 
-comandi che leggono:
-  status                  carico, memoria, disco, servizi fermi, processi
-  doctor                  controlli del server e dei siti: ok, avviso, errore
-  sites                   siti: PHP, certificato, processi, ultimo deploy e apply
-  plan <sito>|--all       cosa cambierebbe apply, senza toccare niente
-  logs <sito> [tipo]      senza tipo: l'elenco dei log del sito
-  env keys <sito>         i nomi delle variabili del .env, senza valori
-  db list                 i database MySQL: dimensione, tabelle, sito
-  old sites               i siti sul vecchio server (Ploi): utente, PHP, DB, worker, cron
-  old show <sito>         lo stesso per un sito, in dettaglio
+commands that read:
+  status                  load, memory, disk, stopped services, programs
+  doctor                  checks of the server and the sites: ok, warning, error
+  sites                   sites: PHP, certificate, programs, latest deploy and apply
+  plan <site>|--all       what apply would change, without touching anything
+  logs <site> [type]      without a type: the list of the site's logs
+  env keys <site>         the names of the .env variables, without values
+  db list                 the MySQL databases: size, tables, site
+  old sites               the sites on the old server (Ploi): user, PHP, DB, workers, crons
+  old show <site>         the same for one site, in detail
 
-comandi che cambiano:
-  apply <sito>|--all      applica la configurazione in commit
-  deploy <sito>           lancia il deploy del sito
-  cert <sito>             certificato Let's Encrypt (dopo il cambio DNS)
-  restart <sito> [cosa]   processi del sito sotto supervisor (tutti tranne redis, o uno), oppure php
-  env set <sito> KEY      il valore da stdin (o chiesto senza eco)
-  env unset <sito> KEY --yes
-  artisan <sito> -- ...   php artisan come utente del sito
+commands that change things:
+  apply <site>|--all      applies the committed configuration
+  deploy <site>           runs the site's deploy
+  cert <site>             Let's Encrypt certificate (after the DNS switch)
+  restart <site> [what]   the site's programs under supervisor (all but redis, or one), or php
+  env set <site> KEY      the value from stdin (or asked without echo)
+  env unset <site> KEY --yes
+  artisan <site> -- ...   php artisan as the site's user
 
-il .env come file sul Mac, fuori da git (docs/operazioni.md):
-  env pull <sito>               scarica il .env in sites/<sito>/.env
-  env push <sito>               mostra cosa cambia (solo i nomi), chiede conferma e lo rimanda; --rm lo toglie dal Mac
+the .env as a local file, outside git:
+  env pull <site>               downloads the .env to sites/<site>/.env
+  env push <site>               shows what changes (names only), asks and sends it back; --rm removes the local copy
 
-backup dei siti con restic (docs/backup.md):
-  backup init <repository>      configura lo storage (chiavi chieste senza eco) e il cron notturno
-  backup run <sito>|--all       backup adesso: .env, database, storage/app
-  backup list <sito>            gli snapshot del sito
-  backup restore <sito> --yes   rimette i dati di uno snapshot (--snapshot ID, default l'ultimo)
-  backup check                  controlla l'integrità del repository
-  backup status                 repository, orario, conservazione (senza chiavi né password)
+site backups with restic (docs/backup.md):
+  backup init <repository>      configures the storage (keys asked without echo) and the nightly cron
+  backup run <site>|--all       backup now: .env, database, storage/app
+  backup list <site>            the site's snapshots
+  backup restore <site> --yes   restores the data of a snapshot (--snapshot ID, default the latest)
+  backup check                  checks the repository's integrity
+  backup status                 repository, schedule, retention (no keys or passwords)
 
-versioni di PHP, Node e Python, una per sito in site.env (docs/runtimes.md):
-  php list                      le versioni installate e i siti che le usano
-  php install <versione>        una versione in più (8.3), con i pacchetti di bootstrap.sh
-  php remove <versione> --yes   la toglie, se nessun sito la usa; senza --yes mostra cosa toglie
-  node list|install|remove      lo stesso per Node (versione principale: 22), in /opt/node;
-                                remove system toglie il Node di NodeSource
-  node update                   ogni Node all'ultima patch (lo fa un cron, il lunedì)
-  python list|install|remove    lo stesso per Python (3.12), con uv, in /opt/python
-  python update                 uv e ogni Python all'ultima patch (lo fa un cron, il lunedì)
+PHP, Node and Python versions, one per site in site.env (docs/runtimes.md):
+  php list                      the installed versions and the sites using them
+  php install <version>         one more version (8.3), with bootstrap.sh's packages
+  php remove <version> --yes    removes it, if no site uses it; without --yes shows what it removes
+  node list|install|remove      the same for Node (major version: 22), in /opt/node;
+                                remove system removes NodeSource's Node
+  node update                   each Node to the latest patch (a cron does it, on Mondays)
+  python list|install|remove    the same for Python (3.12), with uv, in /opt/python
+  python update                 uv and each Python to the latest patch (a cron does it, on Mondays)
 
-Redis, uno per sito con REDIS=on in site.env (docs/redis.md):
-  redis list                    i Redis dei siti: attivo, memoria, chiavi
-  redis install                 il pacchetto redis-server; il Redis di sistema resta spento
+Redis, one per site with REDIS=on in site.env (docs/redis.md):
+  redis list                    the sites' Redis: active, memory, keys
+  redis install                 the redis-server package; the system Redis stays off
 
-sicurezza dei siti, per tipo di progetto (docs/orbit.md):
-  audit run <sito>|--all        pacchetti (lockfile e database OSV), configurazione Laravel, file esposti
-  audit show [sito]             l'ultimo risultato, senza rifare i controlli
-  audit cron                    il controllo ogni notte alle 4:00; i problemi critici arrivano con monitor
+site security, by kind of project:
+  audit run <site>|--all        packages (lockfiles and the OSV database), Laravel configuration, exposed files
+  audit show [site]             the latest result, without running the checks again
+  audit cron                    the check every night at 4:00; critical problems arrive through monitor
 
-sicurezza del server (docs/orbit.md):
-  security show                 firewall, fail2ban, ssh, chiavi, accessi, aggiornamenti in attesa
-  security unban <ip>           sblocca un IP bloccato da fail2ban
-  reboot --yes                  riavvia il server (fra 5 secondi)
+server security:
+  security show                 firewall, fail2ban, ssh, keys, logins, pending updates
+  security unban <ip>           unblocks an IP banned by fail2ban
+  reboot --yes                  reboots the server (in 5 seconds)
 
-servizi e cron del server (docs/orbit.md):
-  service list                  nginx, PHP-FPM, MySQL, supervisor, cron, fail2ban, ssh e i worker dei siti
-  service reload|restart <nome> dopo il controllo della configurazione (nginx -t, php-fpm -t); ssh solo reload
-  service logs <nome> [-n] [-f] il journal del servizio
-  cron list                     i cron dei siti, di orbit e del sistema: orario in chiaro, prossima e ultima volta
-  cron run <id>                 un cron adesso, con il suo utente (id da cron list: file:riga)
+the server's services and crons:
+  service list                  nginx, PHP-FPM, MySQL, supervisor, cron, fail2ban, ssh and the sites' workers
+  service reload|restart <name> after the configuration test (nginx -t, php-fpm -t); ssh reload only
+  service logs <name> [-n] [-f] the service's journal
+  cron list                     the crons of the sites, of orbit and of the system: plain schedule, next and last run
+  cron run <id>                 a cron now, as its user (id from cron list: file:line)
 
-avvisi sul telefono con ntfy, dal cron del server ogni 5 minuti (docs/monitor.md):
-  monitor init                  indirizzo ntfy (chiesto senza eco, o uno nuovo), prova e cron
-  monitor status                ultimo giro e problemi aperti
-  monitor test                  manda una notifica di prova
-  monitor run                   un giro adesso: i controlli di doctor e gli avvisi
+alerts on your phone with ntfy, from the server's cron every 5 minutes (docs/monitor.md):
+  monitor init                  ntfy address (asked without echo, or a new one), test and cron
+  monitor status                last run and open problems
+  monitor test                  sends a test notification
+  monitor run                   one run now: doctor's checks and the alerts
 
-database MySQL dei siti con DB=mysql (docs/db.md):
-  db create <sito>              database e utente; le credenziali vanno nel .env
-  db dump <sito> -o <file>      dump compresso in un file sul Mac
-  db import <sito> <file> --yes sostituisce i dati con un dump (.sql o .sql.gz)
-  db shell <sito>               client mysql con l'utente del sito
-  db password <sito> --yes      password nuova, in MySQL e nel .env
-  db drop <sito> --yes          backup, poi via database e utente
+MySQL databases of the sites with DB=mysql (docs/db.md):
+  db create <site>              database and user; the credentials go into the .env
+  db dump <site> -o <file>      compressed dump into a local file
+  db import <site> <file> --yes replaces the data with a dump (.sql or .sql.gz)
+  db shell <site>               mysql client with the site's user
+  db password <site> --yes      new password, in MySQL and in the .env
+  db drop <site> --yes          backup, then database and user removed
 
-DNS dei siti su OVH, dal Mac (docs/dns.md):
-  dns init                      chiavi dell'API di OVH (chieste senza eco), salvate solo sul Mac
-  dns show <sito>               record su OVH e cosa risponde il DNS, per dominio e alias
-  dns ttl <sito> <secondi>      ttl dei record: 300 qualche ora prima di switch
-  dns switch <sito>             i record A dal vecchio server al nuovo, con conferma; poi orbit cert
-  dns list [zona|nome]          le zone dell'account, o i record di una zona (o di un nome)
-  dns add <nome> <tipo> <valore>   un record nuovo (--ttl N); nome intero: www.x.it, x.it
-  dns set <nome> <tipo> <valore>   cambia il valore di un record che c'è (--ttl N, --id se più d'uno)
-  dns rm <nome> <tipo> [valore]    toglie un record (--id se più d'uno)
+the sites' DNS on OVH, from your computer (docs/dns.md):
+  dns init                      OVH API keys (asked without echo), saved only on your computer
+  dns show <site>               records on OVH and what the DNS answers, for domain and aliases
+  dns ttl <site> <seconds>      ttl of the records: 300 a few hours before switch
+  dns switch <site>             the A records from the old server to the new one, with confirmation; then orbit cert
+  dns list [zone|name]          the account's zones, or the records of a zone (or of a name)
+  dns add <name> <type> <value>    a new record (--ttl N); full name: www.example.com, example.com
+  dns set <name> <type> <value>    changes the value of an existing record (--ttl N, --id if more than one)
+  dns rm <name> <type> [value]     removes a record (--id if more than one)
 
-un sito nuovo (docs/site.md):
-  site new <sito> [--type T]    crea sites/<sito>/ qui, senza toccare i server; tipi: laravel (default),
-                                php, static, nextjs. --from-old: i valori dal vecchio server
-  site create <sito>            utente, deploy key su GitHub, clone, apply
-  site migrate <sito>           .env, database, storage/app e MIGRATE_PATHS dal vecchio server
-  site remove <sito> --yes      toglie il sito dal server; --purge anche utente e home
+a new site (docs/site.md):
+  site new <site> [--type T]    creates sites/<site>/ here, without touching the servers; types: laravel (default),
+                                php, static, nextjs. --from-old: the values from the old server
+  site create <site>            user, deploy key on GitHub, clone, apply
+  site migrate <site>           .env, database, storage/app and MIGRATE_PATHS from the old server
+  site remove <site> --yes      removes the site from the server; --purge also user and home
 """
 
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="orbit", description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--local", action="store_true", help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="command", metavar="<comando>")
+    sub = p.add_subparsers(dest="command", metavar="<command>")
 
-    sub.add_parser("ui", help="dashboard nel terminale")
-    s = sub.add_parser("status", help="stato del server")
+    sub.add_parser("ui", help="terminal dashboard")
+    s = sub.add_parser("status", help="server status")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("doctor", help="controlli del server e dei siti")
+    s = sub.add_parser("doctor", help="checks of the server and the sites")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("sites", help="stato dei siti")
+    s = sub.add_parser("sites", help="status of the sites")
     s.add_argument("--json", action="store_true")
     for name in ("plan", "apply"):
-        s = sub.add_parser(name, help=f"{name} di un sito o di tutti")
+        s = sub.add_parser(name, help=f"{name} of one site or all")
         s.add_argument("site", nargs="?")
         s.add_argument("--all", action="store_true")
         if name == "plan":
             s.add_argument("--json", action="store_true")
-    s = sub.add_parser("deploy", help="deploy di un sito")
+    s = sub.add_parser("deploy", help="deploy of a site")
     s.add_argument("site")
-    s = sub.add_parser("cert", help="certificato Let's Encrypt di un sito")
+    s = sub.add_parser("cert", help="Let's Encrypt certificate of a site")
     s.add_argument("site")
-    s = sub.add_parser("logs", help="log di un sito")
+    s = sub.add_parser("logs", help="logs of a site")
     s.add_argument("site")
     s.add_argument("kind", nargs="?")
     s.add_argument("-n", type=int, default=100, dest="lines")
     s.add_argument("-f", action="store_true", dest="follow")
-    s = sub.add_parser("restart", help="riavvio dei processi di un sito")
+    s = sub.add_parser("restart", help="restart of a site's programs")
     s.add_argument("site")
     s.add_argument("what", nargs="?")
-    s = sub.add_parser("artisan", help="php artisan come utente del sito")
+    s = sub.add_parser("artisan", help="php artisan as the site's user")
     s.add_argument("site")
     s.add_argument("args", nargs=argparse.REMAINDER)
 
-    env = sub.add_parser("env", help=".env di un sito").add_subparsers(
+    env = sub.add_parser("env", help="a site's .env").add_subparsers(
         dest="env_command", metavar="<keys|set|unset|pull|push>")
     s = env.add_parser("keys")
     s.add_argument("site")
@@ -167,7 +167,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("site")
     s.add_argument("--yes", action="store_true")
     s.add_argument("--rm", action="store_true")
-    # sul server, per pull e push: il .env su stdout, il .env nuovo da stdin
+    # on the server, for pull and push: the .env on stdout, the new .env from stdin
     s = env.add_parser("read")
     s.add_argument("site")
     s = env.add_parser("write")
@@ -175,7 +175,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--base", required=True)
     s.add_argument("--check", action="store_true")
 
-    dnsp = sub.add_parser("dns", help="DNS dei siti su OVH").add_subparsers(
+    dnsp = sub.add_parser("dns", help="the sites' DNS on OVH").add_subparsers(
         dest="dns_command", metavar="<init|show|ttl|switch|list|add|set|rm>")
     dnsp.add_parser("init")
     s = dnsp.add_parser("show")
@@ -202,7 +202,7 @@ def _parser() -> argparse.ArgumentParser:
             s.add_argument("--id", type=int, dest="record_id")
         s.add_argument("--yes", action="store_true")
 
-    dbp = sub.add_parser("db", help="database MySQL dei siti").add_subparsers(
+    dbp = sub.add_parser("db", help="the sites' MySQL databases").add_subparsers(
         dest="db_command", metavar="<list|create|dump|import|shell|password|drop>")
     s = dbp.add_parser("list")
     s.add_argument("--json", action="store_true")
@@ -220,7 +220,7 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("site")
         s.add_argument("--yes", action="store_true")
 
-    bk = sub.add_parser("backup", help="backup dei siti (restic)").add_subparsers(
+    bk = sub.add_parser("backup", help="site backups (restic)").add_subparsers(
         dest="backup_command", metavar="<init|run|list|restore|check|status>")
     bk.add_parser("status").add_argument("--json", action="store_true")
     bk.add_parser("init").add_argument("repository")
@@ -237,7 +237,7 @@ def _parser() -> argparse.ArgumentParser:
     bk.add_parser("check")
 
     for name, example in (("php", "8.4"), ("node", "22"), ("python", "3.12")):
-        rt = sub.add_parser(name, help=f"versioni di {name}").add_subparsers(
+        rt = sub.add_parser(name, help=f"{name} versions").add_subparsers(
             dest=f"{name}_command", metavar="<list|install|remove" + ("" if name == "php" else "|update") + ">")
         rt.add_parser("list").add_argument("--json", action="store_true")
         rt.add_parser("install").add_argument("version", metavar=example)
@@ -247,11 +247,11 @@ def _parser() -> argparse.ArgumentParser:
         if name != "php":
             rt.add_parser("update")
 
-    rd = sub.add_parser("redis", help="Redis dei siti").add_subparsers(dest="redis_command", metavar="<list|install>")
+    rd = sub.add_parser("redis", help="the sites' Redis").add_subparsers(dest="redis_command", metavar="<list|install>")
     rd.add_parser("list").add_argument("--json", action="store_true")
     rd.add_parser("install")
 
-    au = sub.add_parser("audit", help="sicurezza dei siti: pacchetti, configurazione, esposizione").add_subparsers(
+    au = sub.add_parser("audit", help="site security: packages, configuration, exposure").add_subparsers(
         dest="audit_command", metavar="<run|show|cron>")
     s = au.add_parser("run")
     s.add_argument("site", nargs="?")
@@ -261,13 +261,13 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     au.add_parser("cron")
 
-    sec = sub.add_parser("security", help="sicurezza del server").add_subparsers(
+    sec = sub.add_parser("security", help="server security").add_subparsers(
         dest="security_command", metavar="<show|unban>")
     sec.add_parser("show").add_argument("--json", action="store_true")
     sec.add_parser("unban").add_argument("ip")
-    sub.add_parser("reboot", help="riavvio del server").add_argument("--yes", action="store_true")
+    sub.add_parser("reboot", help="server reboot").add_argument("--yes", action="store_true")
 
-    svc = sub.add_parser("service", help="servizi del server").add_subparsers(
+    svc = sub.add_parser("service", help="the server's services").add_subparsers(
         dest="service_command", metavar="<list|reload|restart|logs>")
     svc.add_parser("list").add_argument("--json", action="store_true")
     for name in ("reload", "restart"):
@@ -277,30 +277,30 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("-n", type=int, default=100, dest="lines")
     s.add_argument("-f", action="store_true", dest="follow")
 
-    cr = sub.add_parser("cron", help="cron del server").add_subparsers(dest="cron_command", metavar="<list|run>")
+    cr = sub.add_parser("cron", help="the server's crons").add_subparsers(dest="cron_command", metavar="<list|run>")
     cr.add_parser("list").add_argument("--json", action="store_true")
     cr.add_parser("run").add_argument("id")
 
-    mon = sub.add_parser("monitor", help="avvisi con ntfy").add_subparsers(
+    mon = sub.add_parser("monitor", help="alerts with ntfy").add_subparsers(
         dest="monitor_command", metavar="<init|status|test|run>")
     for name in ("init", "test", "run"):
         mon.add_parser(name)
     mon.add_parser("status").add_argument("--json", action="store_true")
 
-    old = sub.add_parser("old", help="il vecchio server (Ploi)").add_subparsers(dest="old_command", metavar="<sites|show>")
+    old = sub.add_parser("old", help="the old server (Ploi)").add_subparsers(dest="old_command", metavar="<sites|show>")
     s = old.add_parser("sites")
     s.add_argument("--json", action="store_true")
     s = old.add_parser("show")
     s.add_argument("site")
     s.add_argument("--json", action="store_true")
 
-    site = sub.add_parser("site", help="creare e migrare un sito").add_subparsers(
+    site = sub.add_parser("site", help="create and migrate a site").add_subparsers(
         dest="site_command", metavar="<new|create|migrate|remove>")
     s = site.add_parser("new")
     s.add_argument("site")
     s.add_argument("--type", default="laravel", choices=TYPES, dest="kind")
-    s.add_argument("--webroot", help="php e static: la root di nginx nella cartella del sito, per esempio dist")
-    s.add_argument("--port", help="nextjs: la porta locale di next start (default: la prima libera da 3000)")
+    s.add_argument("--webroot", help="php and static: nginx's root inside the site folder, for example dist")
+    s.add_argument("--port", help="nextjs: the local port of next start (default: the first free one from 3000)")
     s.add_argument("--from-old", action="store_true", dest="from_old")
     s.add_argument("--user")
     s.add_argument("--php")
@@ -324,7 +324,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("site")
     s.add_argument("--yes", action="store_true")
     s.add_argument("--purge", action="store_true")
-    # sul server: riceve da stdin i dati di migrate
+    # on the server: receives migrate's data from stdin
     s = site.add_parser("receive")
     s.add_argument("site")
     s.add_argument("--old-home", dest="old_home")
@@ -337,7 +337,7 @@ def _domains(a) -> list[str]:
     if a.all:
         return list_domains()
     if not a.site:
-        raise SrvError("indica un sito o --all", f"siti: {', '.join(list_domains())}")
+        raise SrvError("give a site or --all", f"sites: {', '.join(list_domains())}")
     return [a.site]
 
 
@@ -357,24 +357,24 @@ def _size(n: int) -> str:
     return str(n)
 
 
-# --- sul Mac ----------------------------------------------------------------
+# --- on your computer ----------------------------------------------------------------
 
 def _require_committed() -> None:
     dirty = remote.uncommitted()
     if dirty:
-        raise SrvError("modifiche non in commit: apply applica solo ciò che è in commit\n  " + "\n  ".join(dirty),
-                       "orbit plan per vederle, poi git commit")
+        raise SrvError("uncommitted changes: apply only applies what is committed\n  " + "\n  ".join(dirty),
+                       "orbit plan to see them, then git commit")
 
 
 def _old_line(s: dict) -> str:
     extra = []
     if s["programs"]:
         n = len(s["programs"])
-        extra.append(f"{n} processi" if n > 1 else "1 processo")
+        extra.append(f"{n} programs" if n > 1 else "1 program")
     if s["cron"]:
         extra.append(f"{len(s['cron'])} cron")
     if s.get("nginx_extra") or s.get("nginx_includes"):
-        extra.append("nginx su misura")
+        extra.append("custom nginx")
     redis = [k for k, v in s.get("drivers", {}).items() if v == "redis"]
     if redis:
         extra.append(f"redis ({', '.join(redis)})")
@@ -386,20 +386,20 @@ def _dns(a) -> int:
 
     if a.dns_command == "init":
         if not sys.stdin.isatty():
-            raise SrvError("dns init chiede le chiavi sul terminale")
-        print(f"Chiavi da {dns.TOKEN_URL}")
+            raise SrvError("dns init asks for the keys on the terminal")
+        print(f"Keys from {dns.TOKEN_URL}")
         keys = {k: getpass.getpass(f"{k}: ").strip() for k in dns._KEYS}
         zones = dns.init(keys)
-        print(f"chiavi salvate in {dns.CONFIG}; zone visibili: {', '.join(zones) or 'nessuna'}")
+        print(f"keys saved in {dns.CONFIG}; visible zones: {', '.join(zones) or 'none'}")
         return 0
     if a.dns_command == "list":
         data = dns.zone_list(a.zone) if a.zone else dns.zones()
         if a.json:
             _print_json(data)
         elif not a.zone:
-            print("\n".join(data) or "nessuna zona")
+            print("\n".join(data) or "no zones")
         else:
-            print("\n".join(dns.line(r) for r in data) or "nessun record")
+            print("\n".join(dns.line(r) for r in data) or "no records")
         return 0
     if a.dns_command == "add":
         return dns.add(a.name, a.type, a.value, a.ttl, a.yes)
@@ -415,17 +415,17 @@ def _dns(a) -> int:
             return 0
         for r in data["records"]:
             if r["zone"] is None:
-                print(f"{r['name']:<36} non è su questo account OVH")
+                print(f"{r['name']:<36} not on this OVH account")
             else:
                 print(f"{r['name']:<36} {r['type']:<5} {r['target']:<20} {dns._ttl(r)}")
         server = load_server()["HOST"]
         for name, res in data["resolve"].items():
-            state = "nuovo server" if res["public"] == [server] else "vecchio server" \
-                if res["public"] == [old.server()["HOST"]] else ", ".join(res["public"]) or "non risolve"
+            state = "new server" if res["public"] == [server] else "old server" \
+                if res["public"] == [old.server()["HOST"]] else ", ".join(res["public"]) or "does not resolve"
             if not res["public_server"]:
-                state = "nessuno raggiungibile"
-            print(f"  {name}: DNS di OVH {', '.join(res['ovh']) or '-'}; "
-                  f"resolver pubblico ({res['public_server'] or '-'}) {state}")
+                state = "none reachable"
+            print(f"  {name}: OVH DNS {', '.join(res['ovh']) or '-'}; "
+                  f"public resolver ({res['public_server'] or '-'}) {state}")
         return 0
     if a.dns_command == "ttl":
         return dns.ttl(site, a.seconds, a.yes)
@@ -443,7 +443,7 @@ def _mac(a) -> int:
         load_site(a.site)
         if a.env_command == "pull":
             path = envfile.pull(a.site, a.force)
-            print(f"{os.path.relpath(path)}: modificalo, poi orbit env push {a.site}")
+            print(f"{os.path.relpath(path)}: edit it, then orbit env push {a.site}")
             return 0
         return envfile.push(a.site, a.yes, a.rm)
 
@@ -461,16 +461,16 @@ def _mac(a) -> int:
             _print_json(s)
             return 0
         print(_old_line(s))
-        print(f"  cartella    {s['app']}")
+        print(f"  folder      {s['app']}")
         print(f"  alias       {' '.join(s['aliases']) or '-'}")
         print(f"  repository  {s['repo'] or '-'} ({s['branch'] or '-'})")
         sqlite = ", ".join(f"{d['file']} ({_size(d['size'])})" for d in s["sqlite"])
-        print(f"  dati        .env {'sì' if s['has_env'] else 'manca'}; sqlite {sqlite or '-'}; storage/app {_size(s['storage_app_size'])}")
-        print(f"  frontend    package.json {'sì' if s['package_json'] else 'no'}; ssr {'sì' if s['ssr'] else 'no'}")
+        print(f"  data        .env {'yes' if s['has_env'] else 'missing'}; sqlite {sqlite or '-'}; storage/app {_size(s['storage_app_size'])}")
+        print(f"  frontend    package.json {'yes' if s['package_json'] else 'no'}; ssr {'yes' if s['ssr'] else 'no'}")
         d = s.get("drivers", {})
         print(f"  driver      queue {d.get('queue') or '-'}, cache {d.get('cache') or '-'}, session {d.get('session') or '-'}")
         for p in s["programs"]:
-            print(f"  processo    {p['name']} (x{p['numprocs']}): {p['command']}")
+            print(f"  program     {p['name']} (x{p['numprocs']}): {p['command']}")
         for line in s["cron"]:
             print(f"  cron        {line}")
         for line in s.get("nginx_extra", []):
@@ -485,17 +485,17 @@ def _mac(a) -> int:
                         storage_link=a.storage_link, kind=a.kind, webroot=a.webroot, port=a.port)
         v = r["values"]
         print(f"{r['dir']}/: {', '.join(r['files'])}")
-        print(f"  tipo {v['TYPE']}, utente {v['SITE_USER']}, php {v['PHP'] or '-'}, alias {v['ALIASES'] or '-'}")
+        print(f"  type {v['TYPE']}, user {v['SITE_USER']}, php {v['PHP'] or '-'}, aliases {v['ALIASES'] or '-'}")
         print(f"  repository {v['REPO']} ({v['BRANCH']})")
         for n in r["notes"]:
-            print(f"  attenzione: {n}")
-        print(f"\nControlla i file, poi:\n  git add {r['dir']} && git commit -m \"feat: {a.site}\"\n  orbit site create {a.site}")
+            print(f"  warning: {n}")
+        print(f"\nCheck the files, then:\n  git add {r['dir']} && git commit -m \"feat: {a.site}\"\n  orbit site create {a.site}")
         return 0
 
     if a.site_command == "migrate":
         if a.down and load_site(a.site).type != "laravel":
-            raise SrvError("--down mette in manutenzione con artisan down: vale solo per i siti laravel",
-                           "spegni il vecchio sito a mano, poi orbit site migrate senza --down")
+            raise SrvError("--down puts the site in maintenance mode with artisan down: only for laravel sites",
+                           "turn the old site off by hand, then orbit site migrate without --down")
         load_site(a.site)
         _require_committed()
         return sitecmd.migrate(a.site, a.from_user, a.overwrite, a.down)
@@ -507,16 +507,16 @@ def _mac(a) -> int:
 
     if a.site_command == "remove":
         return sitecmd.remove(a.site, a.yes, a.purge)
-    raise SrvError("comando incompleto", "orbit --help")
+    raise SrvError("incomplete command", "orbit --help")
 
 def _forward(a, argv: list[str]) -> int:
-    # errori di configurazione subito, prima di collegarsi
+    # configuration errors at once, before connecting
     if a.command in ("plan", "apply"):
         for domain in _domains(a):
             load_site(domain)
     elif getattr(a, "site", None):
         load_site(a.site)
-    if a.command in ("apply", "cert"):  # cert finisce con un apply
+    if a.command in ("apply", "cert"):  # cert ends with an apply
         _require_committed()
     server = load_server()
     stdin = None
@@ -534,9 +534,9 @@ def _forward(a, argv: list[str]) -> int:
         return _dump(server, a)
     if a.command == "db" and a.db_command == "import":
         if not a.yes:
-            raise SrvError(f"db import sostituisce i dati del database di {a.site}", "aggiungi --yes per confermare")
+            raise SrvError(f"db import replaces the data of {a.site}'s database", "add --yes to confirm")
         if not os.path.isfile(a.file):
-            raise SrvError(f"il file {a.file} non c'è")
+            raise SrvError(f"file {a.file} does not exist")
         remote.ship(server)
         with open(a.file, "rb") as f:
             return remote.run(server, ["db", "import", a.site, "-", "--yes"], stdin_file=f)
@@ -550,18 +550,18 @@ def _monitor_url() -> str:
     from . import monitor
 
     if not sys.stdin.isatty():
-        raise SrvError("monitor init chiede l'indirizzo ntfy sul terminale", "lancialo tu, non da uno script")
-    url = getpass.getpass("Indirizzo ntfy (invio per crearne uno nuovo su ntfy.sh): ").strip()
+        raise SrvError("monitor init asks for the ntfy address on the terminal", "run it yourself, not from a script")
+    url = getpass.getpass("ntfy address (enter to create a new one on ntfy.sh): ").strip()
     if not url:
         import secrets
 
         topic = "srv-" + secrets.token_urlsafe(18).replace("_", "-")
         url = f"https://ntfy.sh/{topic}"
         print(f"Nell'app ntfy: + → topic {topic} (server ntfy.sh).")
-        print("Salvalo nel gestore di password: chi conosce il topic legge gli avvisi.")
-        input("Iscriviti, poi premi invio per mandare la prova... ")
+        print("Save it in your password manager: whoever knows the topic reads the alerts.")
+        input("Subscribe, then press enter to send the test... ")
     if not monitor.valid_url(url):
-        raise SrvError("indirizzo ntfy non valido", "per esempio https://ntfy.sh/<topic>")
+        raise SrvError("invalid ntfy address", "for example https://ntfy.sh/<topic>")
     return url
 
 
@@ -570,15 +570,15 @@ def _monitor(a) -> int:
 
     if a.monitor_command == "init":
         monitor.init(json.loads(sys.stdin.read())["url"])
-        print(f"notifica di prova mandata; controlli ogni {monitor.EVERY} minuti dal cron ({monitor.CRON})")
+        print(f"test notification sent; checks every {monitor.EVERY} minutes from the cron ({monitor.CRON})")
         return 0
     if a.monitor_command == "test":
         monitor.test()
-        print("notifica di prova mandata")
+        print("test notification sent")
         return 0
     if a.monitor_command == "run":
         for m in monitor.run():
-            print(f"{datetime.datetime.now():%Y-%m-%d %H:%M} mandato: {m['title']}")
+            print(f"{datetime.datetime.now():%Y-%m-%d %H:%M} sent: {m['title']}")
         return 0
     if a.monitor_command == "status":
         data = monitor.status()
@@ -586,23 +586,23 @@ def _monitor(a) -> int:
             _print_json(data)
             return 0
         if not data["configured"]:
-            print("monitoraggio non configurato: dal Mac, orbit monitor init")
+            print("monitoring not configured: from your computer, orbit monitor init")
             return 0
-        print(f"ntfy, ogni {data['every_minutes']} minuti" + ("" if data["cron"] else " (manca il cron)"))
-        print(f"ultimo giro  {_when(data['last_run']) if data['last_run'] else 'mai'}")
+        print(f"ntfy, every {data['every_minutes']} minutes" + ("" if data["cron"] else " (the cron is missing)"))
+        print(f"last run     {_when(data['last_run']) if data['last_run'] else 'never'}")
         if data["last_error"]:
-            print(f"errore       {data['last_error']}")
+            print(f"error        {data['last_error']}")
         if not data["problems"]:
-            print("problemi     nessuno")
+            print("problems     none")
         for p in data["problems"]:
-            state = f"avvisato {_when(p['notified'])}" if p["notified"] else "in attesa di conferma"
+            state = f"notified {_when(p['notified'])}" if p["notified"] else "waiting for confirmation"
             print(f"  {p['status']:<7} {p['scope']} {p['name']}: {p['detail']} ({state})")
         return 0
-    raise SrvError("comando incompleto", "orbit monitor --help")
+    raise SrvError("incomplete command", "orbit monitor --help")
 
 
 def _sites(names: list[str]) -> str:
-    return ", ".join(names) if names else "nessun sito"
+    return ", ".join(names) if names else "no site"
 
 
 def _runtime(a) -> int:
@@ -621,95 +621,95 @@ def _runtime(a) -> int:
             from . import opcache
 
             for v in data:
-                print(f"PHP {v['version']:<6} {_sites(v['sites'])}" + ("  (php da riga di comando)" if v["cli"] else ""))
+                print(f"PHP {v['version']:<6} {_sites(v['sites'])}" + ("  (php on the command line)" if v["cli"] else ""))
                 if v.get("opcache"):
                     print(f"           opcache: {opcache.describe(v['opcache'])}")
         elif kind == "node":
             for v in data["versions"]:
                 print(f"Node {v['major']:<4} {v['version']:<9} {_sites(v['sites'])}")
             if data["system"]:
-                print(f"Node di sistema {data['system']} (nodesource, /usr/bin/node): i siti senza NODE in site.env")
+                print(f"System Node {data['system']} (nodesource, /usr/bin/node): the sites without NODE in site.env")
             if not data["versions"] and not data["system"]:
-                print("nessun Node: orbit node install 22")
+                print("no Node: orbit node install 22")
         else:
-            print(f"uv {data['uv']}" if data["uv"] else "uv non installato: arriva con orbit python install <versione>")
+            print(f"uv {data['uv']}" if data["uv"] else "uv not installed: it comes with orbit python install <version>")
             for v in data["versions"]:
-                envs = f"; ambienti: {', '.join(v['venvs'])}" if v["venvs"] else ""
+                envs = f"; environments: {', '.join(v['venvs'])}" if v["venvs"] else ""
                 print(f"Python {v['version']:<5} {v['patch']:<8} {_sites(v['sites'])}{envs}")
         return 0
 
     if cmd == "install":
         if kind == "php":
-            done = "installato" if runtimes.php_install(a.version) else "c'era già: pacchetti e impostazioni controllati"
+            done = "installed" if runtimes.php_install(a.version) else "already there: packages and settings checked"
             print(f"PHP {a.version} {done}")
         elif kind == "node":
             before, after = runtimes.node_install(a.version)
-            print(f"Node {a.version}: " + (f"già all'ultima versione, {after}" if before == after
-                                           else f"{before} → {after}" if before else f"{after} installato in {runtimes.NODE_DIR}/{a.version}"))
+            print(f"Node {a.version}: " + (f"already at the latest version, {after}" if before == after
+                                           else f"{before} → {after}" if before else f"{after} installed in {runtimes.NODE_DIR}/{a.version}"))
         else:
             new, patch = runtimes.python_install(a.version)
-            print(f"Python {a.version}: {patch} " + ("installato in " + runtimes.PYTHON_DIR if new else "(c'era già)"))
-        print(f"Per usarlo: {kind.upper()}={a.version} in sites/<sito>/site.env, commit, orbit apply <sito>")
+            print(f"Python {a.version}: {patch} " + ("installed in " + runtimes.PYTHON_DIR if new else "(already there)"))
+        print(f"To use it: {kind.upper()}={a.version} in sites/<site>/site.env, commit, orbit apply <site>")
         return 0
 
     if cmd == "remove":
         fn = {"php": runtimes.php_remove, "node": runtimes.node_remove, "python": runtimes.python_remove}[kind]
         r = fn(a.version, a.yes)
-        what = {"php": lambda: f"i pacchetti {' '.join(r['packages'])}",
+        what = {"php": lambda: f"the packages {' '.join(r['packages'])}",
                 "node": lambda: (f"Node {r['version']} ({r['path']})" if r["major"] != "system" else
-                                 "il Node di sistema " + (r["version"] or "") + ": " + ", ".join(
-                                     ([f"il pacchetto {r['package']}"] if r["package"] else []) + r["files"]
-                                     + ["la riga di NodeSource dagli aggiornamenti automatici"])),
-                "python": lambda: f"Python {r['patch']} da {runtimes.PYTHON_DIR}"}[kind]()
+                                 "the system Node " + (r["version"] or "") + ": " + ", ".join(
+                                     ([f"the {r['package']} package"] if r["package"] else []) + r["files"]
+                                     + ["NodeSource's line from the automatic updates"])),
+                "python": lambda: f"Python {r['patch']} from {runtimes.PYTHON_DIR}"}[kind]()
         if not r["done"]:
-            name = "il Node di sistema" if a.version == "system" else f"{label} {a.version}"
-            print(f"{name}: nessun sito lo usa. orbit {kind} remove {a.version} --yes toglie {what}")
+            name = "the system Node" if a.version == "system" else f"{label} {a.version}"
+            print(f"{name}: no site uses it. orbit {kind} remove {a.version} --yes removes {what}")
             return 0
-        print(f"tolto {what}" if a.version == "system" else f"{label} {a.version} tolto: {what}")
+        print(f"removed {what}" if a.version == "system" else f"{label} {a.version} removed: {what}")
         return 0
 
     if cmd == "update":
         if kind == "node":
             done = runtimes.node_update()
             for major, before, after in done:
-                print(f"Node {major}: {before} → {after}" if before != after else f"Node {major}: {after}, già aggiornato")
+                print(f"Node {major}: {before} → {after}" if before != after else f"Node {major}: {after}, already up to date")
             if not done:
-                print("nessun Node in /opt/node")
+                print("no Node in /opt/node")
             return 0
         r = runtimes.python_update()
         if r["uv"] is None:
-            print("uv non installato: niente da aggiornare")
+            print("uv not installed: nothing to update")
             return 0
-        print(f"uv: {r['uv'][0]} → {r['uv'][1]}" if r["uv"][0] != r["uv"][1] else f"uv {r['uv'][1]}, già aggiornato")
+        print(f"uv: {r['uv'][0]} → {r['uv'][1]}" if r["uv"][0] != r["uv"][1] else f"uv {r['uv'][1]}, already up to date")
         for minor, (before, after) in r["python"].items():
-            print(f"Python {minor}: {before} → {after}" if before != after else f"Python {minor}: {after}, già aggiornato")
+            print(f"Python {minor}: {before} → {after}" if before != after else f"Python {minor}: {after}, already up to date")
         return 0
-    raise SrvError("comando incompleto", f"orbit {kind} --help")
+    raise SrvError("incomplete command", f"orbit {kind} --help")
 
 
 def _backup_secrets() -> dict:
     if not sys.stdin.isatty():
-        raise SrvError("backup init chiede le chiavi sul terminale", "lancialo tu, non da uno script")
-    print("Chiavi di Spaces (Settings → API → Spaces Keys) e una password per il repository restic.")
-    print("Salva la password nel tuo gestore di password: senza, i backup non si leggono più.")
+        raise SrvError("backup init asks for the keys on the terminal", "run it yourself, not from a script")
+    print("The S3 storage keys (on DigitalOcean: Settings → API → Spaces Keys) and a password for the restic repository.")
+    print("Save the password in your password manager: without it the backups can no longer be read.")
     key_id = getpass.getpass("Access key: ").strip()
     secret = getpass.getpass("Secret key: ").strip()
-    password = getpass.getpass("Password del repository: ")
-    if password != getpass.getpass("Ripeti la password: "):
-        raise SrvError("le due password sono diverse")
+    password = getpass.getpass("Repository password: ")
+    if password != getpass.getpass("Repeat the password: "):
+        raise SrvError("the two passwords differ")
     if len(password) < 16:
-        raise SrvError("password troppo corta", "almeno 16 caratteri")
+        raise SrvError("password too short", "at least 16 characters")
     return {"key_id": key_id, "secret": secret, "password": password}
 
 
 def _dump(server: dict, a) -> int:
     if not a.output:
-        raise SrvError("il dump va in un file", f"orbit db dump {a.site} -o {a.site}.sql.gz")
+        raise SrvError("the dump goes to a file", f"orbit db dump {a.site} -o {a.site}.sql.gz")
     if os.path.exists(a.output):
-        raise SrvError(f"{a.output} esiste già", "scegli un altro nome")
+        raise SrvError(f"{a.output} already exists", "choose another name")
     remote.ship(server)
     tmp = f"{a.output}.srv-tmp"
-    # dentro ci sono i dati del sito: leggibile solo da chi l'ha scaricato
+    # it contains the site's data: readable only by whoever downloaded it
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -724,31 +724,31 @@ def _dump(server: dict, a) -> int:
     return 0
 
 
-# --- sul server -------------------------------------------------------------
+# --- on the server -------------------------------------------------------------
 
 def _apply(site) -> None:
     from . import resources
 
     changes, reloaded = resources.apply(site)
     if not changes:
-        print(f"{site.domain}: nessuna modifica")
+        print(f"{site.domain}: no changes")
     else:
-        print(f"{site.domain}: {len(changes)} modifiche applicate")
+        print(f"{site.domain}: {len(changes)} changes applied")
         for r, details in changes:
             print(f"  {r.path}: {', '.join(details)}")
         if reloaded:
-            print(f"  ricaricati: {', '.join(reloaded)}")
+            print(f"  reloaded: {', '.join(reloaded)}")
     for w in resources.warnings(site):
-        print(f"  attenzione: {w}")
+        print(f"  warning: {w}")
 
 
 def _db_created(site, done: dict) -> None:
-    print(f"{site.domain}: database {site.db_name} {'creato' if done['database'] else 'già presente'}, "
-          f"utente {site.user} {'creato' if done['user'] else 'già presente'}")
+    print(f"{site.domain}: database {site.db_name} {'created' if done['database'] else 'already there'}, "
+          f"user {site.user} {'created' if done['user'] else 'already there'}")
     if done["env"]:
-        print(f"  credenziali nel .env (DB_*).{site.env_hint()}")
+        print(f"  credentials in the .env (DB_*).{site.env_hint()}")
     else:
-        print("  il .env non c'è ancora: le credenziali le scrive orbit site migrate, o orbit db create quando c'è")
+        print("  there is no .env yet: orbit site migrate writes the credentials, or orbit db create once it exists")
 
 
 def _db(a, site) -> int:
@@ -769,31 +769,31 @@ def _db(a, site) -> int:
             db.dump_to_stdout(site)
         return 0
     if not a.yes:
-        raise SrvError(f"db {a.db_command} cambia il database di {site.domain}", "aggiungi --yes per confermare")
+        raise SrvError(f"db {a.db_command} changes the database of {site.domain}", "add --yes to confirm")
     if a.db_command == "import":
         if a.file == "-":
             saved = db.load(site, sys.stdin.buffer)
         else:
             with open(a.file, "rb") as f:
                 saved = db.load(site, f)
-        print(f"{site.domain}: importato in {site.db_name}, {db.tables(site)} tabelle")
+        print(f"{site.domain}: imported into {site.db_name}, {db.tables(site)} tables")
         if saved:
-            print(f"  i dati di prima: {saved['path']} ({_size(saved['size'])})")
+            print(f"  the previous data: {saved['path']} ({_size(saved['size'])})")
         return 0
     if a.db_command == "password":
         env = db.password(site)
-        print(f"{site.domain}: password nuova" + (f", nel .env.{site.env_hint()}" if env else "; il .env non c'è"))
+        print(f"{site.domain}: new password" + (f", in the .env.{site.env_hint()}" if env else "; there is no .env"))
         return 0
     if a.db_command == "drop":
         saved = db.drop(site)
         if saved is None:
-            print(f"{site.domain}: niente da togliere")
+            print(f"{site.domain}: nothing to remove")
         else:
-            print(f"{site.domain}: tolti database {site.db_name} e utente {site.user}")
+            print(f"{site.domain}: removed database {site.db_name} and user {site.user}")
             if saved.get("path"):
                 print(f"  backup: {saved['path']} ({_size(saved['size'])})")
         return 0
-    raise SrvError("comando incompleto", "orbit db --help")
+    raise SrvError("incomplete command", "orbit db --help")
 
 
 def _backup(a) -> int:
@@ -801,17 +801,17 @@ def _backup(a) -> int:
 
     if a.backup_command == "init":
         print(f"repository restic {backup.init(a.repository, json.loads(sys.stdin.read()))}; "
-              "backup ogni notte alle 3:30. Prova adesso: orbit backup run --all")
+              "backups every night at 3:30. Try now: orbit backup run --all")
         return 0
     if a.backup_command == "run":
         failed = 0
         for domain, result in backup.run(_domains(a)):
             if isinstance(result, str):
                 failed += 1
-                print(f"{domain}: backup fallito: {result}")
+                print(f"{domain}: backup failed: {result}")
             else:
                 print(f"{domain}: snapshot {result['snapshot']} ({', '.join(result['files'])}), "
-                      f"{_size(result['size'])}, {_size(result['added'])} nuovi")
+                      f"{_size(result['size'])}, {_size(result['added'])} new")
         return 1 if failed else 0
     if a.backup_command == "check":
         print(backup.check())
@@ -822,12 +822,12 @@ def _backup(a) -> int:
             _print_json(data)
             return 0
         if not data["configured"]:
-            print("backup non configurati: dal Mac, orbit backup init <repository>")
+            print("backups not configured: from your computer, orbit backup init <repository>")
             return 0
         k = data["keep"]
         print(f"repository  {data['repository']}")
-        print(f"quando      {data['schedule'] or 'manca il cron'}")
-        print(f"conservati  {k['daily']} giornalieri, {k['weekly']} settimanali, {k['monthly']} mensili")
+        print(f"when        {data['schedule'] or 'the cron is missing'}")
+        print(f"kept        {k['daily']} daily, {k['weekly']} weekly, {k['monthly']} monthly")
         return 0
     site = load_site(a.site)
     if a.backup_command == "list":
@@ -838,18 +838,18 @@ def _backup(a) -> int:
             for s in snaps:
                 print(f"{s['id']}  {_when(s['time'])}")
             if not snaps:
-                print(f"{site.domain}: nessuno snapshot")
+                print(f"{site.domain}: no snapshots")
         return 0
     if a.backup_command == "restore":
         if not a.yes:
-            raise SrvError(f"backup restore sostituisce .env, database e storage/app di {site.domain}",
-                           "aggiungi --yes per confermare")
+            raise SrvError(f"backup restore replaces .env, database and storage/app of {site.domain}",
+                           "add --yes to confirm")
         r = backup.restore(site, a.snapshot)
-        print(f"{site.domain}: rimessi {', '.join(r['restored']) or 'niente'} dallo snapshot {a.snapshot}")
-        print(f"  i dati di prima del ripristino sono nello snapshot {r['before']}")
+        print(f"{site.domain}: restored {', '.join(r['restored']) or 'nothing'} from snapshot {a.snapshot}")
+        print(f"  the data before the restore is in snapshot {r['before']}")
         _apply(site)
         return 0
-    raise SrvError("comando incompleto", "orbit backup --help")
+    raise SrvError("incomplete command", "orbit backup --help")
 
 
 def _service(a) -> int:
@@ -863,7 +863,7 @@ def _service(a) -> int:
         for s in data["services"]:
             since = _when(s["since"]) if s["since"] else "-"
             memory = _size(s["memory"]) if s["memory"] is not None else "-"
-            print(f"{s['name']:<20} {s['active'] + '/' + s['sub']:<18} da {since:<17} {memory:>7}  {s['description']}")
+            print(f"{s['name']:<20} {s['active'] + '/' + s['sub']:<18} since {since:<14} {memory:>7}  {s['description']}")
         for w in data["workers"]:
             print(f"{'worker ' + w['program']:<20} {w['state']:<18} {w['site'] or '-':<20} {w['info']}")
         return 0
@@ -879,7 +879,7 @@ def _audit(a) -> int:
 
     if a.audit_command == "cron":
         audit.install_cron()
-        print(f"{audit.CRON}: orbit audit run --all ogni notte alle 4:00 (log in {audit.LOG})")
+        print(f"{audit.CRON}: orbit audit run --all every night at 4:00 (log in {audit.LOG})")
         return 0
     if a.audit_command == "run":
         results = audit.run(_domains(a))
@@ -897,24 +897,24 @@ def _audit(a) -> int:
         print(f"orbit audit {stamp}")
     for domain, r in results.items():
         status, detail, _ = audit.check(r)
-        types = ", ".join(r["types"]) or "tipo sconosciuto"
-        packages = ", ".join(f"{name} {n}" for name, n in r["packages"].items()) or "nessun lockfile"
+        types = ", ".join(r["types"]) or "unknown type"
+        packages = ", ".join(f"{name} {n}" for name, n in r["packages"].items()) or "no lockfile"
         print(f"{domain}  [{status}] {detail}")
-        print(f"  {types}; {packages}; controllato il {_when(r['at'])}")
+        print(f"  {types}; {packages}; checked on {_when(r['at'])}")
         if r.get("error"):
-            print(f"  attenzione: {r['error']}")
+            print(f"  warning: {r['error']}")
         if a.audit_command == "run":
             if r["findings"]:
-                print(f"  i dettagli: orbit audit show {domain}")
+                print(f"  details: orbit audit show {domain}")
             continue
         for f in r["findings"]:
-            what = f"{f['package']} {f['version']}" if f["kind"] == "pacchetto" else f["id"]
+            what = f"{f['package']} {f['version']}" if f["kind"] == "package" else f["id"]
             fixed = f"  → {', '.join(f['fixed'])}" if f.get("fixed") else ""
-            build = " (solo build)" if f.get("scope") == "build" else ""
+            build = " (build only)" if f.get("scope") == "build" else ""
             print(f"  {f['severity'] + build:<24} {what}: {f['summary']}{fixed}")
             if f.get("url"):
                 print(f"  {'':<24} {f['url']}")
-    critical = sum(audit.counts(r)["critica"] for r in results.values())
+    critical = sum(audit.counts(r)["critical"] for r in results.values())
     return 1 if a.audit_command == "run" and critical else 0
 
 
@@ -922,30 +922,30 @@ def _security(a) -> int:
     from . import security
 
     if a.security_command == "unban":
-        print(f"sbloccato: {security.unban(a.ip)}")
+        print(f"unbanned: {security.unban(a.ip)}")
         return 0
     data = security.report()
     if a.json:
         _print_json(data)
         return 0
     fw, f2b, ssh, up = data["firewall"], data["fail2ban"], data["ssh"], data["updates"]
-    print(f"firewall    {'attivo' if fw['active'] else 'SPENTO'}; {fw['default']}")
+    print(f"firewall    {'active' if fw['active'] else 'OFF'}; {fw['default']}")
     for r in fw["rules"]:
         print(f"            {r['to']:<20} {r['action']:<10} {r['from']}")
-    print(f"fail2ban    {f2b['banned_now']} IP bloccati adesso ({f2b['banned_total']} in tutto), "
-          f"{f2b['failed_now']} tentativi in corso")
+    print(f"fail2ban    {f2b['banned_now']} IPs banned now ({f2b['banned_total']} in total), "
+          f"{f2b['failed_now']} attempts in progress")
     for ip in f2b["banned"]:
-        print(f"            bloccato {ip}")
+        print(f"            banned {ip}")
     print("ssh         " + ", ".join(f"{k} {v}" for k, v in ssh.items()))
     for k in data["root_keys"]:
-        print(f"chiave root {k['type']} {k['bits']} {k['fingerprint']} {k['comment']}")
-    print(f"deploy      {sum(data['deploy_keys'].values())} chiavi in /etc/ssh/authorized_keys ({len(data['deploy_keys'])} utenti)")
+        print(f"root key    {k['type']} {k['bits']} {k['fingerprint']} {k['comment']}")
+    print(f"deploy      {sum(data['deploy_keys'].values())} keys in /etc/ssh/authorized_keys ({len(data['deploy_keys'])} users)")
     logins = data["logins"]
-    print(f"accessi     {logins['failed_24h']} tentativi falliti nelle ultime 24 ore")
+    print(f"logins      {logins['failed_24h']} failed attempts in the last 24 hours")
     for x in logins["accepted"]:
-        print(f"            {_when(x['time'])} {x['user']} da {x['ip']} ({x['method']})")
-    pending = "?" if up["pending"] is None else f"{up['pending']} ({up['security']} di sicurezza)"
-    print(f"aggiornamenti in attesa {pending}; riavvio {'richiesto' if up['reboot_required'] else 'non serve'}")
+        print(f"            {_when(x['time'])} {x['user']} from {x['ip']} ({x['method']})")
+    pending = "?" if up["pending"] is None else f"{up['pending']} ({up['security']} security)"
+    print(f"pending updates {pending}; reboot {'required' if up['reboot_required'] else 'not needed'}")
     return 0
 
 
@@ -963,7 +963,7 @@ def _cron(a) -> int:
         nxt = _when(r["next"]) if r["next"] else "-"
         last = _when(r["last"]) if r["last"] else "-"
         print(f"{r['id']:<28} {owner:<28} {r['human']}")
-        print(f"{'':<28} prossima {nxt}, ultima {last}; {r['user']}: {r['command']}")
+        print(f"{'':<28} next {nxt}, last {last}; {r['user']}: {r['command']}")
     return 0
 
 
@@ -972,12 +972,12 @@ def _redis(a) -> int:
 
     if a.redis_command == "install":
         new = redis.install()
-        print(f"Redis {redis.version()} " + ("installato" if new else "c'era già") + "; il Redis di sistema è spento e mascherato")
+        print(f"Redis {redis.version()} " + ("installed" if new else "already there") + "; the system Redis is off and masked")
         php = sorted({load_site(d).php for d in list_domains() if load_site(d).redis})
         for v in php:
             if not os.path.isfile(f"/etc/php/{v}/mods-available/redis.ini"):
-                print(f"manca l'estensione redis di PHP {v}: orbit php install {v}")
-        print("Per usarlo: REDIS=on in sites/<sito>/site.env, commit, orbit apply <sito> (docs/redis.md)")
+                print(f"PHP {v}'s redis extension is missing: orbit php install {v}")
+        print("To use it: REDIS=on in sites/<site>/site.env, commit, orbit apply <site> (docs/redis.md)")
         return 0
     data = redis.site_list()
     if a.json:
@@ -985,15 +985,15 @@ def _redis(a) -> int:
                      "sites": data})
         return 0
     if not redis.installed():
-        print("Redis non installato: orbit redis install")
+        print("Redis not installed: orbit redis install")
     else:
-        print(f"Redis {redis.version()}; servizio di sistema {redis.system_state()}")
+        print(f"Redis {redis.version()}; system service {redis.system_state()}")
     for r in data:
-        state = (f"attivo, {_size(r['used_memory'])} usati su {r['maxmemory']}, {r['keys']} chiavi"
-                 if r["running"] else "non risponde")
+        state = (f"active, {_size(r['used_memory'])} used of {r['maxmemory']}, {r['keys']} keys"
+                 if r["running"] else "does not answer")
         print(f"{r['site']:<32} {state}")
     if not data:
-        print("nessun sito con REDIS=on")
+        print("no site with REDIS=on")
     return 0
 
 
@@ -1001,7 +1001,7 @@ def _local(a) -> int:
     from . import ops, resources
 
     if os.geteuid() != 0:
-        raise SrvError("sul server orbit gira come root")
+        raise SrvError("on the server orbit runs as root")
 
     if a.command == "status":
         data = ops.status()
@@ -1009,15 +1009,15 @@ def _local(a) -> int:
             _print_json(data)
             return 0
         m, s, d = data["memory"], data["swap"], data["disk"]
-        print(f"carico      {' '.join(f'{x:.2f}' for x in data['load'])}  ({data['cpus']} cpu)")
-        print(f"memoria     {_size(m['available'])} libera su {_size(m['total'])}")
-        print(f"swap        {_size(s['used'])} usata su {_size(s['total'])}")
-        print(f"disco       {_size(d['free'])} libero su {_size(d['total'])} ({d['used'] * 100 // d['total']}% pieno)")
-        print(f"servizi     {'fermi: ' + ', '.join(data['failed_units']) if data['failed_units'] else 'tutti attivi'}")
+        print(f"load        {' '.join(f'{x:.2f}' for x in data['load'])}  ({data['cpus']} cpu)")
+        print(f"memory      {_size(m['available'])} free of {_size(m['total'])}")
+        print(f"swap        {_size(s['used'])} used of {_size(s['total'])}")
+        print(f"disk        {_size(d['free'])} free of {_size(d['total'])} ({d['used'] * 100 // d['total']}% full)")
+        print(f"services    {'stopped: ' + ', '.join(data['failed_units']) if data['failed_units'] else 'all running'}")
         if data["reboot_required"]:
-            print("riavvio     richiesto da un aggiornamento (reboot quando c'è poco traffico)")
+            print("reboot      required by an update (reboot when traffic is low)")
         for p in data["programs"]:
-            print(f"processo    {p['name']:<28} {p['state']:<9} {p['info']}")
+            print(f"program     {p['name']:<28} {p['state']:<9} {p['info']}")
         return 0
 
     if a.command == "doctor":
@@ -1034,10 +1034,10 @@ def _local(a) -> int:
                     scope = c["scope"]
                 print(f"  {c['status']:<7} {c['name']:<22} {c['detail']}")
                 if c["hint"] and c["status"] != doctor.OK:
-                    print(f"  {'':<7} {'':<22} come fare: {c['hint']}")
+                    print(f"  {'':<7} {'':<22} how to fix: {c['hint']}")
             fails = sum(c["status"] == doctor.FAIL for c in checks)
             warns = sum(c["status"] == doctor.WARN for c in checks)
-            print(f"\n{fails} errori, {warns} avvisi")
+            print(f"\n{fails} errors, {warns} warnings")
         return 1 if any(c["status"] == doctor.FAIL for c in checks) else 0
 
     if a.command == "sites":
@@ -1048,19 +1048,19 @@ def _local(a) -> int:
         for s in data:
             print(s["domain"])
             if not s["created"]:
-                print("  non ancora creato sul server: orbit site create " + s["domain"])
+                print("  not created on the server yet: orbit site create " + s["domain"])
                 continue
             cert = s["cert"]
-            cert_text = f"Let's Encrypt, scade il {cert['expires']} ({cert['days']} giorni)" if cert["type"] == "letsencrypt" else "autofirmato (manca orbit cert)"
-            print(f"  tipo        {s['type']}   php {s['php'] or '-'}   utente {s['user']}")
-            print(f"  certificato {cert_text}")
+            cert_text = f"Let's Encrypt, expires on {cert['expires']} ({cert['days']} days)" if cert["type"] == "letsencrypt" else "self-signed (orbit cert missing)"
+            print(f"  type        {s['type']}   php {s['php'] or '-'}   user {s['user']}")
+            print(f"  certificate {cert_text}")
             for p in s["programs"]:
-                print(f"  processo    {p['name']} {p['state']}")
+                print(f"  program     {p['name']} {p['state']}")
             if s["code"]:
                 c = s["code"]
-                print(f"  codice      {c['commit']} del {_when(c['date'])}  {c['subject']}")
+                print(f"  code        {c['commit']} of {_when(c['date'])}  {c['subject']}")
             ap = s["applied"]
-            print(f"  apply       {ap['commit']} del {_when(ap['at'])}" if ap else "  apply       mai fatto con orbit")
+            print(f"  apply       {ap['commit']} of {_when(ap['at'])}" if ap else "  apply       never done with orbit")
         return 0
 
     if a.command == "plan":
@@ -1071,7 +1071,7 @@ def _local(a) -> int:
             result.append(resources.plan_json(site, changes))
             if a.json:
                 continue
-            print(f"{domain}: {len(changes)} modifiche" if changes else f"{domain}: nessuna modifica")
+            print(f"{domain}: {len(changes)} changes" if changes else f"{domain}: no changes")
             for r, details in changes:
                 sign = {"create": "+", "update": "~", "delete": "-"}[r.action()]
                 print(f"  {sign} {r.path}: {', '.join(details)}")
@@ -1079,7 +1079,7 @@ def _local(a) -> int:
                 if diff:
                     print("".join(f"      {line}" for line in diff.splitlines(True)), end="" if diff.endswith("\n") else "\n")
             for w in resources.warnings(site):
-                print(f"  attenzione: {w}")
+                print(f"  warning: {w}")
         if a.json:
             _print_json(result)
         return 0
@@ -1114,9 +1114,9 @@ def _local(a) -> int:
         from . import security
 
         if not a.yes:
-            raise SrvError("reboot riavvia il server: i siti restano giù per un minuto o due", "aggiungi --yes")
+            raise SrvError("reboot restarts the server: the sites stay down for a minute or two", "add --yes")
         security.reboot()
-        print("riavvio fra 5 secondi; poi orbit status")
+        print("reboot in 5 seconds; then orbit status")
         return 0
 
     if a.command == "cron":
@@ -1129,12 +1129,12 @@ def _local(a) -> int:
         if a.json:
             _print_json(rows)
         elif not db.installed():
-            print("MySQL non è installato (MYSQL=1 ./bootstrap.sh)")
+            print("MySQL is not installed (MYSQL=1 ./bootstrap.sh)")
         elif not rows:
-            print("nessun database")
+            print("no databases")
         else:
             for r in rows:
-                print(f"{r['name']:<28} {_size(r['size']):>7}  {r['tables']:>3} tabelle  {r['site'] or 'nessun sito'}")
+                print(f"{r['name']:<28} {_size(r['size']):>7}  {r['tables']:>3} tables  {r['site'] or 'no site'}")
         return 0
 
     site = load_site(a.site)
@@ -1148,7 +1148,7 @@ def _local(a) -> int:
     if a.command == "cert":
         code = ops.cert(site)
         if code == 0:
-            # i link di nginx passano dal certificato autofirmato a quello vero
+            # nginx's links move from the self-signed certificate to the real one
             _apply(site)
         return code
 
@@ -1161,12 +1161,12 @@ def _local(a) -> int:
         return 0
 
     if a.command == "restart":
-        print("riavviati: " + ", ".join(ops.restart(site, a.what)))
+        print("restarted: " + ", ".join(ops.restart(site, a.what)))
         return 0
 
     if a.command == "artisan":
         if site.type != "laravel":
-            raise SrvError(f"{site.domain} è un sito {site.type}: artisan c'è solo nei siti laravel")
+            raise SrvError(f"{site.domain} is a {site.type} site: artisan exists only in laravel sites")
         args = a.args[1:] if a.args[:1] == ["--"] else a.args
         return ops.artisan(site, args)
 
@@ -1176,42 +1176,42 @@ def _local(a) -> int:
             _print_json(state)
             return 0
         if ops.site_clone(site, state["pubkey"]):
-            print(f"clonato {site.repo} ({site.branch}) in {site.app}")
+            print(f"cloned {site.repo} ({site.branch}) into {site.app}")
         _apply(site)
         if site.db == "mysql":
             from . import db
 
             _db_created(site, db.create(site))
-        env = f"  orbit site migrate {site.domain}     (oppure copia il .env a mano)\n" if site.type != "static" else ""
-        print(f"\nProssimi passi:\n{env}"
+        env = f"  orbit site migrate {site.domain}     (or copy the .env by hand)\n" if site.type != "static" else ""
+        print(f"\nNext steps:\n{env}"
               f"  orbit deploy {site.domain}\n  curl -k --resolve {site.domain}:443:<ip-server> https://{site.domain}/\n"
-              f"  cambio DNS, poi orbit cert {site.domain}")
+              f"  DNS switch, then orbit cert {site.domain}")
         return 0
 
     if a.command == "site" and a.site_command == "remove":
         preview = ops.remove_preview(site, a.purge)
         if not a.yes:
-            print(f"orbit site remove {site.domain} toglierebbe:" if preview else f"{site.domain}: niente da togliere")
+            print(f"orbit site remove {site.domain} would remove:" if preview else f"{site.domain}: nothing to remove")
             for p in preview:
                 print(f"  - {p}")
             if not a.purge:
-                print(f"restano l'utente {site.user} e {site.home} (codice, .env, dati): --purge li toglie, dopo un backup")
-            raise SrvError("niente tolto", "aggiungi --yes per confermare")
+                print(f"user {site.user} and {site.home} stay (code, .env, data): --purge removes them, after a backup")
+            raise SrvError("nothing removed", "add --yes to confirm")
         done = ops.site_remove(site, a.purge)
-        print(f"{site.domain}: tolti {len(done['removed'])} file")
+        print(f"{site.domain}: removed {len(done['removed'])} files")
         for path in done["removed"]:
             print(f"  - {path}")
         if done["reloaded"]:
-            print(f"  ricaricati: {', '.join(done['reloaded'])}")
+            print(f"  reloaded: {', '.join(done['reloaded'])}")
         if done["cert"]:
-            print("  certificato Let's Encrypt tolto")
+            print("  Let's Encrypt certificate removed")
         if done.get("db_backup"):
-            print(f"  database {site.db_name} tolto, backup: {done['db_backup']['path']}")
+            print(f"  database {site.db_name} removed, backup: {done['db_backup']['path']}")
         if done["backup"]:
             b = done["backup"]
-            print(f"  backup di {site.home}: {b['path']} ({_size(b['size'])}), poi utente e home tolti")
+            print(f"  backup of {site.home}: {b['path']} ({_size(b['size'])}), then user and home removed")
         else:
-            print(f"  restano l'utente {site.user} e {site.home}")
+            print(f"  user {site.user} and {site.home} stay")
         return 0
 
     if a.command == "site" and a.site_command == "receive":
@@ -1223,17 +1223,17 @@ def _local(a) -> int:
         copied += [f"{d['file']} ({_size(d['size'])})" for d in done["sqlite"]]
         if done["mysql"]:
             m = done["mysql"]
-            copied.append(f"MySQL {site.db_name} ({m['tables']} tabelle, dump di {_size(m['size'])})")
-        copied.append(f"storage/app ({done['storage_files']} file, {_size(done['storage_bytes'])})")
+            copied.append(f"MySQL {site.db_name} ({m['tables']} tables, dump of {_size(m['size'])})")
+        copied.append(f"storage/app ({done['storage_files']} files, {_size(done['storage_bytes'])})")
         if site.migrate_paths:
-            copied.append(f"{' '.join(site.migrate_paths)} ({done['extra_files']} file, {_size(done['extra_bytes'])})")
-        print(f"{site.domain}: copiati {', '.join(copied)}")
+            copied.append(f"{' '.join(site.migrate_paths)} ({done['extra_files']} files, {_size(done['extra_bytes'])})")
+        print(f"{site.domain}: copied {', '.join(copied)}")
         if done["mysql"] and done["mysql"]["backup"]:
-            print(f"  i dati MySQL di prima: {done['mysql']['backup']['path']}")
+            print(f"  the previous MySQL data: {done['mysql']['backup']['path']}")
         if done["db_env"]:
-            print("  credenziali del database nuovo nel .env (DB_*), al posto di quelle del vecchio server")
+            print("  credentials of the new database in the .env (DB_*), instead of the old server's")
         if done["stale_keys"]:
-            print(f"  attenzione: nel .env puntano ancora al vecchio server: {', '.join(done['stale_keys'])}"
+            print(f"  warning: in the .env these still point to the old server: {', '.join(done['stale_keys'])}"
                   f" (orbit env set {site.domain} <KEY>)")
         _apply(site)
         return 0
@@ -1249,12 +1249,12 @@ def _local(a) -> int:
         if a.env_command == "set":
             value = getpass.getpass(f"{a.key}: ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")
             existed = ops.env_set(site, a.key, value)
-            print(f"{a.key} {'aggiornata' if existed else 'aggiunta'}.{site.env_hint()}")
+            print(f"{a.key} {'updated' if existed else 'added'}.{site.env_hint()}")
             return 0
         if a.env_command == "unset":
             if not a.yes:
-                raise SrvError(f"env unset toglie {a.key} dal .env di {site.domain}", "aggiungi --yes per confermare")
-            print(f"{a.key} tolta" if ops.env_unset(site, a.key) else f"{a.key} non c'era")
+                raise SrvError(f"env unset removes {a.key} from the .env of {site.domain}", "add --yes to confirm")
+            print(f"{a.key} removed" if ops.env_unset(site, a.key) else f"{a.key} was not there")
             return 0
         if a.env_command == "read":
             ops.env_read(site)
@@ -1262,7 +1262,7 @@ def _local(a) -> int:
         if a.env_command == "write":
             _print_json(ops.env_write(site, sys.stdin.buffer.read(), a.base, a.check))
             return 0
-    raise SrvError("comando incompleto", "orbit --help")
+    raise SrvError("incomplete command", "orbit --help")
 
 
 def main(argv: list[str]) -> int:
@@ -1276,28 +1276,28 @@ def main(argv: list[str]) -> int:
         on_server = a.local or os.path.exists(SERVER_MARKER)
         if a.command == "ui":
             if on_server:
-                raise SrvError("orbit ui si lancia dal Mac")
+                raise SrvError("orbit ui runs on your computer, not on the server")
             from . import ui
             return ui.run()
         mac_only = (a.command == "old" or (a.command == "site" and a.site_command in ("new", "migrate"))
                     or (a.command == "env" and a.env_command in ("pull", "push")) or a.command == "dns")
         if mac_only and on_server:
-            raise SrvError(f"orbit {a.command} {getattr(a, a.command + '_command')} si lancia dal Mac",
-                           "sul server non ci sono il repository in git né l'accesso al vecchio server")
+            raise SrvError(f"orbit {a.command} {getattr(a, a.command + '_command')} runs on your computer, not on the server",
+                           "the server has neither the git repository nor access to the old server")
         if mac_only or (a.command == "site" and a.site_command in ("create", "remove") and not on_server):
             return _mac(a)
         if a.command == "site" and a.site_command == "receive" and not on_server:
-            raise SrvError("site receive lo usa orbit site migrate, sul server")
+            raise SrvError("site receive is used by orbit site migrate, on the server")
         if a.command == "env" and a.env_command in ("read", "write") and not on_server:
-            raise SrvError(f"env {a.env_command} lo usano orbit env pull e push, sul server")
+            raise SrvError(f"env {a.env_command} is used by orbit env pull and push, on the server")
         if on_server:
             return _local(a)
         return _forward(a, argv)
     except SrvError as e:
-        sys.stdout.flush()  # via ssh l'output già stampato deve arrivare prima dell'errore
-        print(f"errore: {e.message}", file=sys.stderr)
+        sys.stdout.flush()  # over ssh the output already printed must arrive before the error
+        print(f"error: {e.message}", file=sys.stderr)
         if e.hint:
-            print(f"come fare: {e.hint}", file=sys.stderr)
+            print(f"how to fix: {e.hint}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

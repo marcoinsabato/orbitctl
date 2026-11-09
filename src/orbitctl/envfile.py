@@ -1,9 +1,9 @@
-"""Il .env di un sito come file sul Mac. orbit env pull lo scarica in sites/<dominio>/.env, orbit env
-push lo rimanda al server. Il file è fuori da git (.gitignore) e dal repository spedito al server.
+"""A site's .env as a file on your computer. orbit env pull downloads it to sites/<domain>/.env, orbit env
+push sends it back to the server. The file is outside git (.gitignore) and outside what is shipped to the server.
 
-Il server resta l'originale: orbit db create e db password scrivono lì le credenziali. Per questo
-pull salva in sites/<dominio>/.env.pulled l'hash del .env scaricato, e push parte solo se sul
-server c'è ancora quello."""
+The server keeps the original: orbit db create and db password write the credentials there. That is why
+pull saves the hash of the downloaded .env in sites/<domain>/.env.pulled, and push only goes ahead if the
+server still has that one."""
 from __future__ import annotations
 
 import json
@@ -41,7 +41,7 @@ def _ignored(path: str) -> bool:
 
 
 def modified(domain: str) -> bool:
-    """Il .env sul Mac ha modifiche non ancora mandate al server."""
+    """The local .env has changes not yet sent to the server."""
     local, base = paths(domain)
     if not os.path.isfile(local):
         return False
@@ -49,10 +49,10 @@ def modified(domain: str) -> bool:
 
 
 def state(domain: str) -> str | None:
-    """La copia sul Mac: None se non c'è, "modificato" se ha modifiche non mandate, altrimenti "uguale"."""
+    """The local copy: None if there is none, "modified" if it has unsent changes, otherwise "same"."""
     if not os.path.isfile(paths(domain)[0]):
         return None
-    return "modificato" if modified(domain) else "uguale"
+    return "modified" if modified(domain) else "same"
 
 
 def remove_local(domain: str) -> None:
@@ -64,12 +64,12 @@ def remove_local(domain: str) -> None:
 def pull(domain: str, force: bool) -> str:
     local, base = paths(domain)
     if modified(domain) and not force:
-        raise SrvError(f"{local} ha modifiche non mandate al server",
-                       f"orbit env push {domain}, oppure orbit env pull {domain} --force per buttarle")
+        raise SrvError(f"{local} has changes not sent to the server",
+                       f"orbit env push {domain}, or orbit env pull {domain} --force to discard them")
     for path in (local, base):
         if not _ignored(path):
-            raise SrvError(f"{os.path.relpath(path, PROJECT)} non è in .gitignore: non lo scrivo",
-                           "rimetti in .gitignore le righe sites/*/.env e sites/*/.env.pulled")
+            raise SrvError(f"{os.path.relpath(path, PROJECT)} is not in .gitignore: not writing it",
+                           "put the lines sites/*/.env and sites/*/.env.pulled back in .gitignore")
     server = load_server()
     remote.ship(server)
     data = remote.capture(server, ["env", "read", domain], binary=True)
@@ -79,16 +79,16 @@ def pull(domain: str, force: bool) -> str:
 
 
 def _confirm(question: str) -> bool:
-    return input(f"{question} [s/N] ").strip().lower() in ("s", "si", "sì", "y", "yes")
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
 def push(domain: str, yes: bool, remove: bool) -> int:
     local, base = paths(domain)
     if not os.path.isfile(local):
-        raise SrvError(f"manca {os.path.relpath(local, PROJECT)}", f"orbit env pull {domain}")
+        raise SrvError(f"{os.path.relpath(local, PROJECT)} is missing", f"orbit env pull {domain}")
     if not os.path.isfile(base):
-        raise SrvError(f"manca {os.path.relpath(base, PROJECT)}: non so da quale .env del server parte",
-                       f"orbit env pull {domain} --force (le modifiche sul Mac vanno rifatte)")
+        raise SrvError(f"{os.path.relpath(base, PROJECT)} is missing: cannot tell which server .env it starts from",
+                       f"orbit env pull {domain} --force (local changes must be redone)")
     with open(local, "rb") as f:
         data = f.read()
     server = load_server()
@@ -98,22 +98,22 @@ def push(domain: str, yes: bool, remove: bool) -> int:
     lines = ([f"+ {k}" for k in diff["added"]] + [f"- {k}" for k in diff["removed"]]
              + [f"~ {k}" for k in diff["changed"]])
     if diff["other"]:
-        lines.append("~ commenti o valori su più righe")
+        lines.append("~ comments or multi-line values")
     if not lines:
-        print(f"{domain}: il .env sul server è già uguale")
+        print(f"{domain}: the .env on the server is already the same")
     else:
         print(f"{domain}: .env")
         print("\n".join(f"  {line}" for line in lines))
         if not yes:
             if not sys.stdin.isatty():
-                raise SrvError("env push cambia il .env sul server", "aggiungi --yes per confermare")
-            if not _confirm("Scrivo il .env sul server?"):
-                print("niente di fatto")
+                raise SrvError("env push changes the .env on the server", "add --yes to confirm")
+            if not _confirm("Write the .env on the server?"):
+                print("nothing done")
                 return 1
         remote.capture(server, args, stdin=data)
         _write_private(base, (env_hash(data) + "\n").encode())
-        print(f"fatto.{load_site(domain).env_hint()}")
+        print(f"done.{load_site(domain).env_hint()}")
     if remove:
         remove_local(domain)
-        print(f"tolto {os.path.relpath(local, PROJECT)} dal Mac")
+        print(f"removed {os.path.relpath(local, PROJECT)} from this computer")
     return 0

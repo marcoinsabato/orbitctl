@@ -1,10 +1,10 @@
-"""Inventario dei siti sul vecchio server (Ploi). Gira lì, come root, mandato da orbit via ssh:
-python3 - [dominio] < old_inspect.py. Solo lettura; stampa JSON.
+"""Inventory of the sites on the old server (Ploi). Runs there, as root, sent by orbit over ssh:
+python3 - [domain] < old_inspect.py. Read only; prints JSON.
 
-Deve funzionare con Python 3.10 (Ubuntu 22.04) e non importa niente da orbitctl.
-Del .env legge solo i nomi dei driver (DB_CONNECTION, QUEUE_CONNECTION, CACHE_STORE o
-CACHE_DRIVER, SESSION_DRIVER) e DB_DATABASE, il nome del database: niente credenziali. Dal
-remote git toglie token e password."""
+Must work with Python 3.10 (Ubuntu 22.04) and imports nothing from orbitctl.
+From the .env it reads only the driver names (DB_CONNECTION, QUEUE_CONNECTION, CACHE_STORE or
+CACHE_DRIVER, SESSION_DRIVER) and DB_DATABASE, the database name: no credentials. From the
+git remote it strips tokens and passwords."""
 from __future__ import annotations
 
 import configparser
@@ -16,7 +16,7 @@ import sys
 
 NGINX = "/etc/nginx/sites-enabled"
 PLOI = "/etc/nginx/ploi"
-# Ploi aggiunge a ogni riga di cron la redirezione nel suo log
+# Ploi adds the redirection to its log to every cron line
 PLOI_CRON_LOG = re.compile(r"\s*>\s*/home/[^/\s]+/\.ploi/\S+\.log 2>&1\s*$")
 
 
@@ -29,7 +29,7 @@ def read(path: str) -> str:
 
 
 def clean_repo(url: str) -> str:
-    """git@github.com:o/r.git anche se il remote è https, e mai con token o password."""
+    """git@github.com:o/r.git even if the remote is https, and never with a token or password."""
     url = url.strip()
     m = re.match(r"^https?://(?:[^@/]+@)?([^/]+)/(.+?)(?:\.git)?/?$", url)
     if m:
@@ -68,8 +68,8 @@ def dir_size(path: str) -> int:
     return total
 
 
-# Le righe del modello di Ploi, con {domain}, {user} e {php}: le altre sono state aggiunte a mano
-# e su orbit vanno in sites/<dominio>/nginx-extra.conf. SSL, listen e server_name li fa il modello di orbit.
+# The lines of Ploi's template, with {domain}, {user} and {php}: the others were added by hand
+# and in orbit they go to sites/<domain>/nginx-extra.conf. SSL, listen and server_name come from orbit's template.
 PLOI_NGINX = {
     "include /etc/nginx/ploi/{domain}/before/*;", "include /etc/nginx/ploi/{domain}/server/*;",
     "include /etc/nginx/ploi/{domain}/after/*;", "include /etc/nginx/ssl/{domain};",
@@ -89,12 +89,12 @@ PLOI_NGINX = {
     r"location ~ /\.(?!well-known).* {", "deny all;",
 }
 PLOI_NGINX_PREFIXES = ("ssl_", "listen ", "server_name ")
-# i file di Ploi in /etc/nginx/ploi/<dominio>/ che il modello di orbit sostituisce
+# Ploi's files in /etc/nginx/ploi/<domain>/ that orbit's template replaces
 PLOI_INCLUDES = {"before/ssl-redirect.conf", "server/disable-basic-auth-well-known.conf"}
 
 
 def nginx_extra(conf: str, domain: str, user: str, php: str) -> list[str]:
-    """Le righe del sito che il modello di Ploi non ha."""
+    """The site's lines that Ploi's template does not have."""
     extra = []
     for line in conf.splitlines():
         line = re.sub(r"\s+", " ", line).strip()
@@ -110,7 +110,7 @@ def nginx_extra(conf: str, domain: str, user: str, php: str) -> list[str]:
 
 
 def nginx_includes(domain: str) -> list[str]:
-    """I file aggiunti in /etc/nginx/ploi/<dominio>/, con qualcosa dentro."""
+    """The files added in /etc/nginx/ploi/<domain>/, with something in them."""
     found = []
     for path in sorted(glob.glob(f"{PLOI}/{domain}/*/*")):
         rel = os.path.relpath(path, f"{PLOI}/{domain}")
@@ -156,7 +156,7 @@ def cron(user: str, app: str) -> list[str]:
             fields = line.split(None, 6)
             if len(fields) == 7 and not line.lstrip().startswith("#") and (fields[5] == user or app in line):
                 lines.append(PLOI_CRON_LOG.sub("", line))
-    # crontab dell'utente: senza il campo utente, lo aggiungiamo
+    # the user's crontab: without the user field, we add it
     for line in read(f"/var/spool/cron/crontabs/{user}").splitlines():
         fields = line.split(None, 5)
         if len(fields) == 6 and not line.lstrip().startswith("#"):
