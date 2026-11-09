@@ -12,7 +12,7 @@ import shutil
 import subprocess
 
 from . import ops, resources
-from .config import SrvError, list_domains, load_site, read
+from .config import SrvError, list_domains, load_server, load_site, read
 
 OK, WARN, FAIL = "ok", "warning", "error"
 # system files in /etc/cron.d, not a site's
@@ -145,9 +145,11 @@ def server_checks() -> list[dict]:
     out.append(_check(S, "swap", OK if mem["SwapTotal"] else WARN, "active" if mem["SwapTotal"] else "none",
                       "" if mem["SwapTotal"] else "run bootstrap.sh again"))
 
+    # TIMEZONE in server.env: the crons and the logs follow it; without it, whatever the server has
     tz = _run(["timedatectl", "show", "-p", "Timezone", "--value"]).stdout.strip()
-    out.append(_check(S, "timezone", OK if tz == "Europe/Rome" else WARN, tz,
-                      "" if tz == "Europe/Rome" else "timedatectl set-timezone Europe/Rome"))
+    wanted = load_server().get("TIMEZONE") or tz
+    out.append(_check(S, "timezone", OK if tz == wanted else WARN, tz if tz == wanted else f"{tz}, server.env says {wanted}",
+                      "" if tz == wanted else f"timedatectl set-timezone {wanted}"))
 
     if glob.glob("/etc/letsencrypt/live/*/fullchain.pem"):
         active = _active("certbot.timer")
@@ -210,7 +212,7 @@ def server_checks() -> list[dict]:
                       "orbit audit every night at 4:00" if cron else "the cron is missing",
                       "" if cron else "orbit audit cron"))
 
-    missing = [p for p in ("/etc/srv-server", "/usr/local/bin/orbit", "/usr/local/bin/srv") if not os.path.exists(p)]
+    missing = [p for p in ("/etc/srv-server", "/usr/local/bin/orbit") if not os.path.exists(p)]
     marker = not missing
     out.append(_check(S, "orbit", OK if marker else WARN, "installed" if marker else f"missing {', '.join(missing)}",
                       "" if marker else "run bootstrap.sh again"))

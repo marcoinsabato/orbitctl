@@ -95,11 +95,12 @@ MySQL databases of the sites with DB=mysql (docs/db.md):
   db password <site> --yes      new password, in MySQL and in the .env
   db drop <site> --yes          backup, then database and user removed
 
-the sites' DNS on OVH, from your computer (docs/dns.md):
-  dns init                      OVH API keys (asked without echo), saved only on your computer
-  dns show <site>               records on OVH and what the DNS answers, for domain and aliases
+the sites' DNS through the provider's API (DNS_PROVIDER in server.env: ovh), from your computer (docs/dns.md):
+  dns init [provider]           the provider's API keys (asked without echo), saved only on your computer
+  dns show <site>               records at the provider and what the DNS answers, for domain and aliases
   dns ttl <site> <seconds>      ttl of the records: 300 a few hours before switch
-  dns switch <site>             the A records from the old server to the new one, with confirmation; then orbit cert
+  dns switch <site> [--from IP] the A records from the old server (OLD_HOST) to this one, with confirmation;
+                                then orbit cert
   dns list [zone|name]          the account's zones, or the records of a zone (or of a name)
   dns add <name> <type> <value>    a new record (--ttl N); full name: www.example.com, example.com
   dns set <name> <type> <value>    changes the value of an existing record (--ttl N, --id if more than one)
@@ -175,9 +176,10 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--base", required=True)
     s.add_argument("--check", action="store_true")
 
-    dnsp = sub.add_parser("dns", help="the sites' DNS on OVH").add_subparsers(
+    dnsp = sub.add_parser("dns", help="the sites' DNS at the provider").add_subparsers(
         dest="dns_command", metavar="<init|show|ttl|switch|list|add|set|rm>")
-    dnsp.add_parser("init")
+    s = dnsp.add_parser("init")
+    s.add_argument("provider", nargs="?")
     s = dnsp.add_parser("show")
     s.add_argument("site")
     s.add_argument("--json", action="store_true")
@@ -187,6 +189,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true")
     s = dnsp.add_parser("switch")
     s.add_argument("site")
+    s.add_argument("--from", dest="from_ip", help="the address the records point to now (default: OLD_HOST)")
     s.add_argument("--yes", action="store_true")
     s = dnsp.add_parser("list")
     s.add_argument("zone", nargs="?")
@@ -199,7 +202,7 @@ def _parser() -> argparse.ArgumentParser:
         if name != "rm":
             s.add_argument("--ttl", type=int)
         if name != "add":
-            s.add_argument("--id", type=int, dest="record_id")
+            s.add_argument("--id", dest="record_id")
         s.add_argument("--yes", action="store_true")
 
     dbp = sub.add_parser("db", help="the sites' MySQL databases").add_subparsers(
@@ -387,10 +390,16 @@ def _dns(a) -> int:
     if a.dns_command == "init":
         if not sys.stdin.isatty():
             raise SrvError("dns init asks for the keys on the terminal")
-        print(f"Keys from {dns.TOKEN_URL}")
-        keys = {k: getpass.getpass(f"{k}: ").strip() for k in dns._KEYS}
-        zones = dns.init(keys)
-        print(f"keys saved in {dns.CONFIG}; visible zones: {', '.join(zones) or 'none'}")
+        name = (a.provider or dns.provider_name()).lower()
+        if name not in dns.PROVIDERS:
+            raise SrvError(f"unknown DNS provider: {name}", f"one of {', '.join(dns.PROVIDERS)}")
+        cls = dns.PROVIDERS[name]
+        print(cls.KEYS_HELP)
+        keys = {k: getpass.getpass(f"{k}: ").strip() for k in cls.KEYS}
+        zones = dns.init(name, keys)
+        print(f"keys saved in {dns.config_path(name)}; visible zones: {', '.join(zones) or 'none'}")
+        if not load_server().get("DNS_PROVIDER"):
+            print(f"add DNS_PROVIDER={name} to server.env")
         return 0
     if a.dns_command == "list":
         data = dns.zone_list(a.zone) if a.zone else dns.zones()
@@ -415,21 +424,24 @@ def _dns(a) -> int:
             return 0
         for r in data["records"]:
             if r["zone"] is None:
-                print(f"{r['name']:<36} not on this OVH account")
+                print(f"{r['name']:<36} not on this {dns.label()} account")
             else:
                 print(f"{r['name']:<36} {r['type']:<5} {r['target']:<20} {dns._ttl(r)}")
-        server = load_server()["HOST"]
+        env = load_server()
+        server, previous = env["HOST"], env.get("OLD_HOST")
         for name, res in data["resolve"].items():
-            state = "new server" if res["public"] == [server] else "old server" \
-                if res["public"] == [old.server()["HOST"]] else ", ".join(res["public"]) or "does not resolve"
+            state = "this server" if res["public"] == [server] else "old server" \
+                if previous and res["public"] == [previous] else ", ".join(res["public"]) or "does not resolve"
             if not res["public_server"]:
                 state = "none reachable"
-            print(f"  {name}: OVH DNS {', '.join(res['ovh']) or '-'}; "
+            print(f"  {name}: nameserver {', '.join(res['authoritative']) or '-'}; "
                   f"public resolver ({res['public_server'] or '-'}) {state}")
         return 0
     if a.dns_command == "ttl":
         return dns.ttl(site, a.seconds, a.yes)
-    return dns.switch(site, old.server()["HOST"], load_server()["HOST"], a.yes)
+    if not a.from_ip and not load_server().get("OLD_HOST"):
+        raise SrvError("which address do the records point to now?", "orbit dns switch <site> --from <ip>, or OLD_HOST in server.env")
+    return dns.switch(site, a.from_ip or old.server()["HOST"], load_server()["HOST"], a.yes)
 
 
 def _mac(a) -> int:
@@ -690,7 +702,8 @@ def _runtime(a) -> int:
 def _backup_secrets() -> dict:
     if not sys.stdin.isatty():
         raise SrvError("backup init asks for the keys on the terminal", "run it yourself, not from a script")
-    print("The S3 storage keys (on DigitalOcean: Settings → API → Spaces Keys) and a password for the restic repository.")
+    print("The keys of the S3 bucket (any S3 storage: AWS, DigitalOcean Spaces, Backblaze B2, Hetzner, R2...)"
+          " and a password for the restic repository.")
     print("Save the password in your password manager: without it the backups can no longer be read.")
     key_id = getpass.getpass("Access key: ").strip()
     secret = getpass.getpass("Secret key: ").strip()

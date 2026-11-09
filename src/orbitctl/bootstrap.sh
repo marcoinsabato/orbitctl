@@ -3,6 +3,7 @@
 #   PHP_VERSIONS="8.3 8.4" ./bootstrap.sh
 #   MYSQL=1 ./bootstrap.sh            also MySQL 8, for the sites with DB=mysql
 #   REDIS=1 ./bootstrap.sh            also Redis, for the sites with REDIS=on (or later: orbit redis install)
+#   TIMEZONE=Europe/Rome ./bootstrap.sh   the timezone of crons and logs (or TIMEZONE in server.env)
 set -euo pipefail
 
 PHP_VERSIONS="${PHP_VERSIONS:-8.4}"
@@ -12,8 +13,10 @@ NODE_MAJOR=22   # orbit node install, in /opt/node (docs/runtimes.md)
 SWAP_SIZE=2G
 
 export DEBIAN_FRONTEND=noninteractive
-# cron and log times in local time
-timedatectl set-timezone Europe/Rome
+# cron and log times in the server's timezone: TIMEZONE, from the environment or server.env (default: unchanged)
+project="$(cd "$(dirname "$0")/.." && pwd)"
+TIMEZONE="${TIMEZONE:-$(sed -n 's/^TIMEZONE=//p' "$project/server.env" 2>/dev/null | tr -d '"' | tail -n 1 || true)}"
+if [ -n "$TIMEZONE" ]; then timedatectl set-timezone "$TIMEZONE"; fi
 apt-get update
 apt-get -y upgrade
 apt-get -y install software-properties-common ca-certificates curl git unzip gettext-base \
@@ -107,10 +110,7 @@ fi
 # orbit: here the commands run locally instead of being forwarded over ssh, and orbit is in the PATH.
 # This script is in the package (/root/server/orbitctl), the orbit launcher in the folder above.
 touch /etc/srv-server
-project="$(cd "$(dirname "$0")/.." && pwd)"
 ln -sfn "$project/orbit" /usr/local/bin/orbit
-# the old name, for crons written by older versions
-ln -sfn "$project/srv" /usr/local/bin/srv
 
 # PHP: orbit's settings (OPcache, 90-orbit.ini); the packages are already there, so only those
 for v in $PHP_VERSIONS; do

@@ -183,7 +183,7 @@ def init(url: str) -> None:
         # cron's PATH has no /usr/sbin: without it, doctor does not find nginx, sshd, ufw and php-fpm
         f.write("# orbit doctor checks and alerts with ntfy (orbit monitor run), written by orbit monitor init\n"
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
-                f"*/{EVERY} * * * * root /usr/local/bin/srv monitor run >> {LOG} 2>&1\n")
+                f"*/{EVERY} * * * * root /usr/local/bin/orbit monitor run >> {LOG} 2>&1\n")
 
 
 def test() -> None:

@@ -249,7 +249,7 @@ class OvhDns(unittest.TestCase):
         fake = FakeOvh()
         site = load_site("example.com")
         site = dataclasses.replace(site, domain="x.it", aliases="www.x.it shop.y.it")
-        recs = dns.records(dns.Ovh(self.KEYS, urlopen=fake), site)
+        recs = dns.records(dns.OvhProvider(self.KEYS, urlopen=fake), site)
         self.assertEqual([(r["name"], r.get("type")) for r in recs],
                          [("x.it", "A"), ("www.x.it", "CNAME"), ("shop.y.it", None)])
         changes, problems = dns.plan(recs, "1.1.1.1", "2.2.2.2")
@@ -261,20 +261,30 @@ class OvhDns(unittest.TestCase):
 
     def test_apply_puts_and_refreshes(self):
         fake = FakeOvh()
-        client = dns.Ovh(self.KEYS, urlopen=fake)
-        dns._apply(client, [{"zone": "x.it", "id": 1}], lambda r: {"target": "2.2.2.2"})
+        provider = dns.OvhProvider(self.KEYS, urlopen=fake)
+        dns._apply(provider, [{"zone": "x.it", "id": 1}], lambda r: {"target": "2.2.2.2"})
         self.assertIn(("PUT", "/domain/zone/x.it/record/1", {"target": "2.2.2.2"}), fake.calls)
         self.assertEqual(fake.calls[-1][:2], ("POST", "/domain/zone/x.it/refresh"))
+
+    def test_provider_name(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(dns, "CONFIG_DIR", tmp):
+            with unittest.mock.patch.object(dns, "load_server", return_value={"HOST": "h"}):
+                with self.assertRaises(SrvError):
+                    dns.provider_name()  # no DNS_PROVIDER, no keys
+                self.assertFalse(dns.configured())
+                open(dns.config_path("ovh"), "w").close()
+                self.assertEqual(dns.provider_name(), "ovh")  # the only one with keys
+                self.assertTrue(dns.configured())
+            with unittest.mock.patch.object(dns, "load_server", return_value={"HOST": "h", "DNS_PROVIDER": "nope"}):
+                with self.assertRaises(SrvError):
+                    dns.provider_name()
 
 
 class OvhCrud(unittest.TestCase):
     def setUp(self):
         self.fake = FakeOvh()
-        real = dns.Ovh
-        self.addCleanup(setattr, dns, "Ovh", real)
-        self.addCleanup(setattr, dns, "_keys", dns._keys)
-        dns.Ovh = lambda keys: real(keys, urlopen=self.fake)
-        dns._keys = lambda: OvhDns.KEYS
+        self.addCleanup(setattr, dns, "_provider", dns._provider)
+        dns._provider = lambda: dns.OvhProvider(OvhDns.KEYS, urlopen=self.fake)
 
     def test_value(self):
         self.assertEqual(dns.value("cname", "x.it"), ("CNAME", "x.it."))
@@ -773,7 +783,7 @@ class Parser(unittest.TestCase):
         a = p.parse_args(["dns", "ttl", "x.it", "300", "--yes"])
         self.assertEqual((a.dns_command, a.seconds, a.yes), ("ttl", 300, True))
         a = p.parse_args(["dns", "rm", "x.it", "TXT", "--id", "7"])
-        self.assertEqual((a.value, a.record_id), (None, 7))
+        self.assertEqual((a.value, a.record_id), (None, "7"))
         a = p.parse_args(["dns", "add", "x.it", "TXT", "v=spf1 -all", "--ttl", "300"])
         self.assertEqual((a.value, a.ttl), ("v=spf1 -all", 300))
         self.assertTrue(p.parse_args(["site", "new", "x.it", "--storage-link"]).storage_link)

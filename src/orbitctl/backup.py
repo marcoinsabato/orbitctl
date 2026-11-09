@@ -85,7 +85,7 @@ def init(repository: str, secrets: dict) -> str:
         _restic(["init"], env)
     with open(CRON, "w") as f:
         f.write("# Nightly backup of the sites (orbit backup run --all), written by orbit backup init\n"
-                f"30 3 * * * root /usr/local/bin/srv backup run --all >> {LOG} 2>&1\n")
+                f"30 3 * * * root /usr/local/bin/orbit backup run --all >> {LOG} 2>&1\n")
     return "existing" if exists else "created"
 
 

@@ -294,7 +294,7 @@ COMMANDS = (
     ("deploy", "deploy", "deploy of the site"), ("logs", "log", "nginx, laravel, programs"),
     ("restart", "restart", "programs or PHP"), ("env", ".env", "editor, variables, pull, push"),
     ("artisan", "artisan", "php artisan as the site's user"), ("backup", "backup", "the site's snapshots"),
-    ("dns", "dns", "records on OVH"), ("cert", "cert", "Let's Encrypt certificate"), ("open", "open", "in the browser"),
+    ("dns", "dns", "records at the DNS provider"), ("cert", "cert", "Let's Encrypt certificate"), ("open", "open", "in the browser"),
 )
 GLOBAL = (
     ("doctor", "doctor", "all the checks"), ("status", "status", "server status"),
@@ -986,7 +986,7 @@ class OrbitApp(App):
         if m and m.get("last_error"):
             rows.append(row("monitor", "", "last error", m["last_error"], "error"))
         from . import dns
-        rows.append(row("dns", "dns", "provider", "OVH · keys " + ("present on this computer" if dns.configured()
+        rows.append(row("dns", "dns", "provider", dns.label() + " · keys " + ("present on this computer" if dns.configured()
                                                                  else "missing: enter to configure"),
                         None if dns.configured() else "warning"))
         rows += [row("theme", "dashboard", "theme", self.theme),
@@ -1661,7 +1661,8 @@ class OrbitApp(App):
                 self.in_terminal(lambda: ui.orbit("monitor", "init"))
                 await self.fetch_lazy("settings")
         elif key == "dns":
-            i = await self.ask(Pick("dns on OVH", ["the account's zones", "configure the keys (in the terminal)"]))
+            from . import dns
+            i = await self.ask(Pick(f"dns on {dns.label()}", ["the account's zones", "configure the keys (in the terminal)"]))
             if i == 0:
                 await self.stream(["dns", "list"])
             elif i == 1:
