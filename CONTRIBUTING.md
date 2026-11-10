@@ -6,7 +6,7 @@ that way.
 ## Setup
 
 ```bash
-git clone https://github.com/<you>/orbitctl && cd orbitctl
+git clone https://github.com/marcoinsabato/orbitctl && cd orbitctl
 python3 -m venv .venv
 .venv/bin/pip install -e '.[ui]'
 ```
@@ -102,3 +102,11 @@ Add tests next to the OVH ones in `tests/test_orbit.py`, and a section in
 
 Small commits with a prefix: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
 `chore:`. Explain the *why* in the body when it isn't obvious.
+
+## Releases
+
+1. Bump `__version__` in `src/orbitctl/__init__.py` and commit.
+2. Tag and push: `git tag v0.2.0 && git push origin main v0.2.0`.
+3. The `Release` workflow checks that the tag matches the version, runs the
+   tests, publishes to PyPI with trusted publishing (no token in the
+   repository) and creates the GitHub release with the built files.
