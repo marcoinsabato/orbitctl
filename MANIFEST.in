@@ -1,0 +1,5 @@
+# the sdist carries what is needed to run the tests and read the docs
+include SECURITY.md CONTRIBUTING.md
+graft docs
+graft tests
+global-exclude __pycache__ *.pyc

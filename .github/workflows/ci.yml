@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # the CLI uses only the standard library: the Textual tests are skipped here
+      - name: Tests, standard library only
+        run: python -m unittest -v
+      - name: Tests with the dashboard (orbitctl[ui])
+        run: |
+          python -m venv /tmp/ui
+          /tmp/ui/bin/pip install --quiet '.[ui]'
+          /tmp/ui/bin/python -m unittest
+
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.sh
+        run: shellcheck src/orbitctl/bootstrap.sh
+      # the deploy templates contain ${PHP}-style placeholders that orbit fills in: warnings only
+      - name: deploy templates
+        run: shellcheck -S warning src/orbitctl/templates/types/*/deploy.sh
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --quiet build
+          python -m build
+      - name: The wheel contains bootstrap.sh and the templates
+        run: |
+          python -m zipfile -l dist/*.whl | grep -q 'orbitctl/bootstrap.sh'
+          python -m zipfile -l dist/*.whl | grep -q 'orbitctl/templates/types/laravel/nginx-locations.conf'
+          python -m zipfile -l dist/*.whl | grep -q 'orbitctl/templates/site/site.env'
