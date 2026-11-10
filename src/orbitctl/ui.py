@@ -1,4 +1,4 @@
-"""orbit ui: the dashboard in the terminal, on your computer (docs/orbit.md, "The dashboard").
+"""orbit ui: the dashboard in the terminal, on your computer (docs/ui.md).
 
 This is the part that uses only the standard library: the data (orbit status, sites and doctor --json),
 the steps that ask something on the terminal (the .env in the editor) and the startup. The interface is in

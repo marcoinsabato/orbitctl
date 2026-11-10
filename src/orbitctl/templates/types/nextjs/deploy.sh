@@ -14,4 +14,4 @@ npm run build
 # supervisor starts it again with the new build (on the first deploy it is not running yet: orbit deploy starts it)
 fuser -k -TERM ${PORT}/tcp || true
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

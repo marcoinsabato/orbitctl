@@ -13,4 +13,4 @@ npm ci
 npm run build
 # [/npm]
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

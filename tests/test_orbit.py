@@ -46,8 +46,8 @@ class ParseEnv(unittest.TestCase):
 class Render(unittest.TestCase):
     def test_only_known_variables(self):
         text = "server_name ${DOMAIN} $DOMAIN; return 301 https://${DOMAIN}$request_uri; ${HOME} $DOMAINX"
-        out = render(text, {"DOMAIN": "a.it"})
-        self.assertEqual(out, "server_name a.it a.it; return 301 https://a.it$request_uri; ${HOME} $DOMAINX")
+        out = render(text, {"DOMAIN": "a.test"})
+        self.assertEqual(out, "server_name a.test a.test; return 301 https://a.test$request_uri; ${HOME} $DOMAINX")
 
     @unittest.skipUnless(shutil.which("envsubst"), "envsubst not installed")
     def test_same_as_envsubst(self):
@@ -71,7 +71,7 @@ class Project(unittest.TestCase):
         from orbitctl import config
         with tempfile.TemporaryDirectory() as tmp:
             tmp = os.path.realpath(tmp)
-            deep = os.path.join(tmp, "sites", "a.it")
+            deep = os.path.join(tmp, "sites", "a.test")
             os.makedirs(deep)
             with unittest.mock.patch.dict(os.environ, {"ORBIT_PROJECT": ""}):
                 self.assertEqual(config.find_project(deep), deep)  # no server.env: where you are
@@ -117,7 +117,7 @@ class Sites(unittest.TestCase):
 
     def test_unknown_site(self):
         with self.assertRaises(SrvError):
-            load_site("non-esiste.it")
+            load_site("missing.test")
 
 
 class EnvValue(unittest.TestCase):
@@ -183,16 +183,16 @@ class EnvFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             saved, envfile.SITES = envfile.SITES, tmp
             try:
-                os.makedirs(f"{tmp}/x.it")
-                local, base = envfile.paths("x.it")
+                os.makedirs(f"{tmp}/x.test")
+                local, base = envfile.paths("x.test")
                 envfile._write_private(local, b"A=1\n")
                 envfile._write_private(base, (ops.env_hash(b"A=1\n") + "\n").encode())
-                self.assertFalse(envfile.modified("x.it"))
+                self.assertFalse(envfile.modified("x.test"))
                 self.assertEqual(os.stat(local).st_mode & 0o777, 0o600)
                 envfile._write_private(local, b"A=2\n")
-                self.assertTrue(envfile.modified("x.it"))
+                self.assertTrue(envfile.modified("x.test"))
                 with self.assertRaises(SrvError):
-                    envfile.pull("x.it", force=False)
+                    envfile.pull("x.test", force=False)
             finally:
                 envfile.SITES = saved
 
@@ -202,9 +202,9 @@ class FakeOvh:
 
     def __init__(self):
         self.calls = []
-        self.records = {1: {"id": 1, "zone": "x.it", "subDomain": "", "fieldType": "A", "target": "1.1.1.1", "ttl": 0},
-                        2: {"id": 2, "zone": "x.it", "subDomain": "www", "fieldType": "CNAME", "target": "x.it.", "ttl": 0},
-                        3: {"id": 3, "zone": "x.it", "subDomain": "", "fieldType": "MX", "target": "mx.ovh.net.", "ttl": 0}}
+        self.records = {1: {"id": 1, "zone": "x.test", "subDomain": "", "fieldType": "A", "target": "1.1.1.1", "ttl": 0},
+                        2: {"id": 2, "zone": "x.test", "subDomain": "www", "fieldType": "CNAME", "target": "x.test.", "ttl": 0},
+                        3: {"id": 3, "zone": "x.test", "subDomain": "", "fieldType": "MX", "target": "mx.ovh.net.", "ttl": 0}}
 
     def __call__(self, req, timeout=None):
         url = req if isinstance(req, str) else req.full_url
@@ -214,17 +214,17 @@ class FakeOvh:
         if path == "/auth/time":
             body = str(int(time.time()))
         elif path == "/domain/zone":
-            body = json.dumps(["x.it", "other.it"])
-        elif method == "GET" and path.split("?")[0] == "/domain/zone/x.it/record":
+            body = json.dumps(["x.test", "other.test"])
+        elif method == "GET" and path.split("?")[0] == "/domain/zone/x.test/record":
             q = urllib.parse.parse_qs(path.partition("?")[2], keep_blank_values=True)
             body = json.dumps([i for i, r in self.records.items()
                                if r["subDomain"] == q.get("subDomain", [r["subDomain"]])[0]
                                and r["fieldType"] == q.get("fieldType", [r["fieldType"]])[0]])
-        elif path.startswith("/domain/zone/x.it/record/"):
+        elif path.startswith("/domain/zone/x.test/record/"):
             body = json.dumps(self.records[int(path.rsplit("/", 1)[1])])
-        elif method == "POST" and path == "/domain/zone/x.it/record":
+        elif method == "POST" and path == "/domain/zone/x.test/record":
             rid = max(self.records) + 1
-            self.records[rid] = {"id": rid, "zone": "x.it", "ttl": 0, **self.calls[-1][2]}
+            self.records[rid] = {"id": rid, "zone": "x.test", "ttl": 0, **self.calls[-1][2]}
             body = json.dumps(self.records[rid])
         else:
             body = "null"
@@ -248,23 +248,23 @@ class OvhDns(unittest.TestCase):
     def test_records_and_plan(self):
         fake = FakeOvh()
         site = load_site("example.com")
-        site = dataclasses.replace(site, domain="x.it", aliases="www.x.it shop.y.it")
+        site = dataclasses.replace(site, domain="x.test", aliases="www.x.test shop.y.test")
         recs = dns.records(dns.OvhProvider(self.KEYS, urlopen=fake), site)
         self.assertEqual([(r["name"], r.get("type")) for r in recs],
-                         [("x.it", "A"), ("www.x.it", "CNAME"), ("shop.y.it", None)])
+                         [("x.test", "A"), ("www.x.test", "CNAME"), ("shop.y.test", None)])
         changes, problems = dns.plan(recs, "1.1.1.1", "2.2.2.2")
         self.assertEqual([r["id"] for r in changes], [1])
         self.assertEqual(len(problems), 1)
-        self.assertIn("shop.y.it", problems[0])
-        recs.append({"name": "x.it", "zone": "x.it", "id": 9, "type": "AAAA", "target": "::1", "ttl": 0})
+        self.assertIn("shop.y.test", problems[0])
+        recs.append({"name": "x.test", "zone": "x.test", "id": 9, "type": "AAAA", "target": "::1", "ttl": 0})
         self.assertTrue(any("AAAA" in p for p in dns.plan(recs, "1.1.1.1", "2.2.2.2")[1]))
 
     def test_apply_puts_and_refreshes(self):
         fake = FakeOvh()
         provider = dns.OvhProvider(self.KEYS, urlopen=fake)
-        dns._apply(provider, [{"zone": "x.it", "id": 1}], lambda r: {"target": "2.2.2.2"})
-        self.assertIn(("PUT", "/domain/zone/x.it/record/1", {"target": "2.2.2.2"}), fake.calls)
-        self.assertEqual(fake.calls[-1][:2], ("POST", "/domain/zone/x.it/refresh"))
+        dns._apply(provider, [{"zone": "x.test", "id": 1}], lambda r: {"target": "2.2.2.2"})
+        self.assertIn(("PUT", "/domain/zone/x.test/record/1", {"target": "2.2.2.2"}), fake.calls)
+        self.assertEqual(fake.calls[-1][:2], ("POST", "/domain/zone/x.test/refresh"))
 
     def test_provider_name(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(dns, "CONFIG_DIR", tmp):
@@ -287,62 +287,62 @@ class OvhCrud(unittest.TestCase):
         dns._provider = lambda: dns.OvhProvider(OvhDns.KEYS, urlopen=self.fake)
 
     def test_value(self):
-        self.assertEqual(dns.value("cname", "x.it"), ("CNAME", "x.it."))
+        self.assertEqual(dns.value("cname", "x.test"), ("CNAME", "x.test."))
         self.assertEqual(dns.value("TXT", "v=spf1 -all"), ("TXT", "v=spf1 -all"))
-        for ftype, target in (("A", "::1"), ("AAAA", "1.2.3.4"), ("A", "x.it"), ("BOH", "x")):
+        for ftype, target in (("A", "::1"), ("AAAA", "198.51.100.4"), ("A", "x.test"), ("BOH", "x")):
             with self.assertRaises(SrvError):
                 dns.value(ftype, target)
 
     def test_list_add_set_rm(self):
-        self.assertEqual([r["type"] for r in dns.zone_list("x.it")], ["A", "MX", "CNAME"])
+        self.assertEqual([r["type"] for r in dns.zone_list("x.test")], ["A", "MX", "CNAME"])
         with contextlib.redirect_stdout(io.StringIO()):
-            dns.add("blog.x.it", "cname", "x.it", None, yes=True)
-            self.assertEqual(self.fake.records[4]["target"], "x.it.")
-            dns.add("blog.x.it", "CNAME", "x.it.", None, yes=True)  # already there: nothing
+            dns.add("blog.x.test", "cname", "x.test", None, yes=True)
+            self.assertEqual(self.fake.records[4]["target"], "x.test.")
+            dns.add("blog.x.test", "CNAME", "x.test.", None, yes=True)  # already there: nothing
             self.assertEqual(len(self.fake.records), 4)
-            dns.set_record("x.it", "A", "2.2.2.2", 300, None, yes=True)
-            self.assertIn(("PUT", "/domain/zone/x.it/record/1", {"target": "2.2.2.2", "ttl": 300}), self.fake.calls)
-            dns.rm("www.x.it", "CNAME", None, None, yes=True)
-        self.assertIn(("DELETE", "/domain/zone/x.it/record/2", None), self.fake.calls)
-        self.assertEqual(self.fake.calls[-1][:2], ("POST", "/domain/zone/x.it/refresh"))
+            dns.set_record("x.test", "A", "2.2.2.2", 300, None, yes=True)
+            self.assertIn(("PUT", "/domain/zone/x.test/record/1", {"target": "2.2.2.2", "ttl": 300}), self.fake.calls)
+            dns.rm("www.x.test", "CNAME", None, None, yes=True)
+        self.assertIn(("DELETE", "/domain/zone/x.test/record/2", None), self.fake.calls)
+        self.assertEqual(self.fake.calls[-1][:2], ("POST", "/domain/zone/x.test/refresh"))
         with self.assertRaises(SrvError):
-            dns.set_record("nuovo.x.it", "A", "2.2.2.2", None, None, yes=True)
+            dns.set_record("new.x.test", "A", "2.2.2.2", None, None, yes=True)
 
     def test_rm_ambiguous(self):
-        self.fake.records[5] = {"id": 5, "zone": "x.it", "subDomain": "", "fieldType": "TXT", "target": "a", "ttl": 0}
-        self.fake.records[6] = {"id": 6, "zone": "x.it", "subDomain": "", "fieldType": "TXT", "target": '"b"', "ttl": 0}
+        self.fake.records[5] = {"id": 5, "zone": "x.test", "subDomain": "", "fieldType": "TXT", "target": "a", "ttl": 0}
+        self.fake.records[6] = {"id": 6, "zone": "x.test", "subDomain": "", "fieldType": "TXT", "target": '"b"', "ttl": 0}
         with self.assertRaises(SrvError):
-            dns.rm("x.it", "TXT", None, None, yes=True)
+            dns.rm("x.test", "TXT", None, None, yes=True)
         with contextlib.redirect_stdout(io.StringIO()):
-            dns.rm("x.it", "TXT", "b", None, yes=True)
-        self.assertIn(("DELETE", "/domain/zone/x.it/record/6", None), self.fake.calls)
+            dns.rm("x.test", "TXT", "b", None, yes=True)
+        self.assertIn(("DELETE", "/domain/zone/x.test/record/6", None), self.fake.calls)
 
 
 class Dns(unittest.TestCase):
     def test_mismatches(self):
-        records = {"a.it": ["203.0.113.10"], "www.a.it": ["198.51.100.7"],
-                   "v6.a.it": ["203.0.113.10", "2a01::1"], "ok6.a.it": ["203.0.113.10", "2a01::2"]}
+        records = {"a.test": ["203.0.113.10"], "www.a.test": ["198.51.100.7"],
+                   "v6.a.test": ["203.0.113.10", "2a01::1"], "ok6.a.test": ["203.0.113.10", "2a01::2"]}
 
         def resolve(name, port):
             if name not in records:
                 raise ops.socket.gaierror(name)
             return [(None, None, None, "", (ip, 0)) for ip in records[name]]
 
-        wrong = ops.dns_mismatches(["a.it", "www.a.it", "v6.a.it", "ok6.a.it", "nuovo.a.it"],
+        wrong = ops.dns_mismatches(["a.test", "www.a.test", "v6.a.test", "ok6.a.test", "new.a.test"],
                                    {"203.0.113.10", "2a01::2"}, resolve)
-        self.assertEqual(wrong, {"www.a.it": ["198.51.100.7"], "v6.a.it": ["203.0.113.10", "2a01::1"], "nuovo.a.it": []})
+        self.assertEqual(wrong, {"www.a.test": ["198.51.100.7"], "v6.a.test": ["203.0.113.10", "2a01::1"], "new.a.test": []})
 
 
 OLD_STAGING = {
-    "domain": "staging.example.it", "user": "staging-kjhue", "app": "/home/staging-kjhue/staging.example.it",
+    "domain": "staging.example.test", "user": "staging-kjhue", "app": "/home/staging-kjhue/staging.example.test",
     "php": "8.4", "programs": [
-        {"name": "worker-1", "numprocs": 1, "command": '/usr/bin/php /home/staging-kjhue/staging.example.it/artisan '
+        {"name": "worker-1", "numprocs": 1, "command": '/usr/bin/php /home/staging-kjhue/staging.example.test/artisan '
                                                        'queue:work database --queue="default"'},
-        {"name": "worker-2", "numprocs": 2, "command": "/usr/bin/php8.4 /home/staging-kjhue/staging.example.it/artisan "
+        {"name": "worker-2", "numprocs": 2, "command": "/usr/bin/php8.4 /home/staging-kjhue/staging.example.test/artisan "
                                                        "queue:work --queue=mail,sdi"},
-        {"name": "worker-3", "numprocs": 1, "command": "node /home/staging-kjhue/staging.example.it/bootstrap/ssr/app.js"},
+        {"name": "worker-3", "numprocs": 1, "command": "node /home/staging-kjhue/staging.example.test/bootstrap/ssr/app.js"},
     ],
-    "cron": ["* * * * * staging-kjhue cd /home/staging-kjhue/staging.example.it && php8.4 artisan schedule:run "
+    "cron": ["* * * * * staging-kjhue cd /home/staging-kjhue/staging.example.test && php8.4 artisan schedule:run "
              ">> /home/staging-kjhue/cron.log 2>&1"],
 }
 
@@ -434,13 +434,13 @@ class Old(unittest.TestCase):
         self.assertTrue(ops._DATA.fullmatch(ops.MYSQL_DUMP))
 
     def test_nginx_extra(self):
-        conf = ("server {\n    root /home/ploi/x.it/public;\n    include /etc/nginx/ploi/x.it/server/*;\n"
+        conf = ("server {\n    root /home/ploi/x.test/public;\n    include /etc/nginx/ploi/x.test/server/*;\n"
                 "    fastcgi_pass unix:/run/php/php8.3-fpm-ploi.sock;\n    fastcgi_read_timeout 300s;\n"
                 "    add_header X-Robots-Tag \"noindex\" always;\n    location /api { return 404; }\n}\n")
-        extra = old_inspect.nginx_extra(conf, "x.it", "ploi", "8.3")
+        extra = old_inspect.nginx_extra(conf, "x.test", "ploi", "8.3")
         self.assertEqual(extra, ["fastcgi_read_timeout 300s;", 'add_header X-Robots-Tag "noindex" always;',
                                  "location /api { return 404; }"])
-        text, notes = old.nginx_extra_conf({"nginx_extra": extra, "nginx_includes": ["/etc/nginx/ploi/x.it/server/c"]})
+        text, notes = old.nginx_extra_conf({"nginx_extra": extra, "nginx_includes": ["/etc/nginx/ploi/x.test/server/c"]})
         self.assertIn("fastcgi_read_timeout 300s;\n", text)
         text, _ = old.nginx_extra_conf({"nginx_extra": ["fastcgi_buffer_size 32k;"]})
         self.assertIn("fastcgi_buffers 32 32k;\nfastcgi_buffer_size 32k;\n", text)
@@ -474,7 +474,7 @@ class Remove(unittest.TestCase):
 
 
 class SiteNew(unittest.TestCase):
-    DOMAIN = "test-srv.it"
+    DOMAIN = "test-srv.test"
 
     def tearDown(self):
         shutil.rmtree(os.path.join(PROJECT, "sites", self.DOMAIN), ignore_errors=True)
@@ -496,14 +496,14 @@ class SiteNew(unittest.TestCase):
         r = sitecmd.new(self.DOMAIN, repo="git@github.com:example/test.git", ssr=True)
         self.assertEqual(r["files"], ["deploy.sh", "site.env", "supervisor.conf"])
         site = load_site(self.DOMAIN)
-        self.assertEqual((site.user, site.php, site.aliases), ("test-srv", "8.4", "www.test-srv.it"))
+        self.assertEqual((site.user, site.php, site.aliases), ("test-srv", "8.4", "www.test-srv.test"))
         files = site_files(site)
         self.assertIn("npm run build:ssr", files["deploy"])
         self.assertNotIn("npm run build\n", files["deploy"])
         self.assertIn("touch database/database.sqlite", files["deploy"])
         self.assertNotIn("storage:link", files["deploy"])
         self.assertIn("[program:test-srv-ssr]", files["supervisor"])
-        self.assertIn("command=/home/test-srv/bin/node /home/test-srv/test-srv.it/bootstrap/ssr/app.js", files["supervisor"])
+        self.assertIn("command=/home/test-srv/bin/node /home/test-srv/test-srv.test/bootstrap/ssr/app.js", files["supervisor"])
         self.assertEqual(site.node, sitecmd.DEFAULT_NODE)
         self.assertIn('export PATH="$HOME/bin:$PATH"', files["deploy"])
         with self.assertRaises(SrvError):
@@ -621,14 +621,14 @@ class SiteNew(unittest.TestCase):
     def test_db_config(self):
         path = os.path.join(PROJECT, "sites", self.DOMAIN)
         os.makedirs(path)
-        base = "DOMAIN=test-srv.it\nSITE_USER=test-srv\nPHP=8.4\nREPO=git@github.com:m/p.git\nBRANCH=main\nCERT_EMAIL=a@b.it\n"
+        base = "DOMAIN=test-srv.test\nSITE_USER=test-srv\nPHP=8.4\nREPO=git@github.com:m/p.git\nBRANCH=main\nCERT_EMAIL=a@b.test\n"
         for extra, expected in (("", ("", "")), ("DB=mysql\n", ("mysql", "test_srv")),
                                 ("DB=mysql\nDB_NAME=vecchio_nome\n", ("mysql", "vecchio_nome"))):
             with open(f"{path}/site.env", "w") as f:
                 f.write(base + extra)
             site = load_site(self.DOMAIN)
             self.assertEqual((site.db, site.db_name), expected)
-        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=con-trattino\n"):
+        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=with-dash\n"):
             with open(f"{path}/site.env", "w") as f:
                 f.write(base + bad)
             with self.assertRaises(SrvError):
@@ -646,7 +646,7 @@ class SiteNew(unittest.TestCase):
         files = site_files(site)
         self.assertIsNone(files["pool"])
         self.assertIn("# static site.", files["nginx"])
-        self.assertIn("    root /home/test-srv/test-srv.it;\n", files["nginx"])
+        self.assertIn("    root /home/test-srv/test-srv.test;\n", files["nginx"])
         self.assertIn("try_files $uri $uri/ $uri.html =404;", files["nginx"])
         self.assertNotIn("fastcgi", files["nginx"])
         self.assertNotIn("[locations]", files["nginx"])
@@ -660,7 +660,7 @@ class SiteNew(unittest.TestCase):
         site = load_site(self.DOMAIN)
         self.assertEqual((site.webroot, site.node), ("dist", sitecmd.DEFAULT_NODE))
         files = site_files(site)
-        self.assertIn("    root /home/test-srv/test-srv.it/dist;\n", files["nginx"])
+        self.assertIn("    root /home/test-srv/test-srv.test/dist;\n", files["nginx"])
         self.assertIn("npm ci\nnpm run build\n", files["deploy"])
         self.assertEqual(r["notes"], [])
 
@@ -670,7 +670,7 @@ class SiteNew(unittest.TestCase):
         self.assertEqual((site.type, site.php, site.db), ("php", "8.3", "mysql"))
         files = site_files(site)
         self.assertIn("[test-srv]", files["pool"])
-        self.assertIn("    root /home/test-srv/test-srv.it;\n", files["nginx"])
+        self.assertIn("    root /home/test-srv/test-srv.test;\n", files["nginx"])
         self.assertIn("fastcgi_pass unix:/run/php/php8.3-fpm-test-srv.sock;", files["nginx"])
         # with the root in the site folder vendor/ cannot be read; the rule goes before \.php$
         self.assertLess(files["nginx"].index("^/(vendor|node_modules)/"), files["nginx"].index("location ~ \\.php$"))
@@ -698,7 +698,7 @@ class SiteNew(unittest.TestCase):
         self.assertIn("[program:test-srv-next]", site_files(load_site(self.DOMAIN))["supervisor"])
 
     def test_type_nextjs_ports(self):
-        other = "test-srv-due.it"
+        other = "test-srv-two.test"
         self.addCleanup(shutil.rmtree, os.path.join(PROJECT, "sites", other), True)
         sitecmd.new(self.DOMAIN, repo="git@github.com:example/test.git", kind="nextjs")
         sitecmd.new(other, repo="git@github.com:example/test.git", kind="nextjs")
@@ -711,8 +711,8 @@ class SiteNew(unittest.TestCase):
             f.write(text.replace("PORT=3001", "PORT=3000"))
         self.assertEqual(resources.port_taken(load_site(other)), self.DOMAIN)
         with self.assertRaises(SrvError):
-            sitecmd.new("test-srv-tre.it", repo="git@github.com:example/test.git", kind="nextjs", port="3000")
-        self.assertFalse(os.path.exists(os.path.join(PROJECT, "sites", "test-srv-tre.it")))
+            sitecmd.new("test-srv-three.test", repo="git@github.com:example/test.git", kind="nextjs", port="3000")
+        self.assertFalse(os.path.exists(os.path.join(PROJECT, "sites", "test-srv-three.test")))
 
     def test_type_options(self):
         repo = "git@github.com:example/test.git"
@@ -726,7 +726,7 @@ class SiteNew(unittest.TestCase):
     def test_type_config(self):
         path = os.path.join(PROJECT, "sites", self.DOMAIN)
         os.makedirs(path)
-        base = "DOMAIN=test-srv.it\nSITE_USER=test-srv\nREPO=git@github.com:m/p.git\nBRANCH=main\nCERT_EMAIL=a@b.it\n"
+        base = "DOMAIN=test-srv.test\nSITE_USER=test-srv\nREPO=git@github.com:m/p.git\nBRANCH=main\nCERT_EMAIL=a@b.test\n"
         good = {"PHP=8.4\n": "laravel", "TYPE=laravel\nPHP=8.4\n": "laravel", "TYPE=static\n": "static",
                 "TYPE=static\nPHP=8.4\nWEBROOT=build\n": "static", "TYPE=nextjs\nNODE=22\nPORT=3005\n": "nextjs"}
         for extra, kind in good.items():
@@ -734,7 +734,7 @@ class SiteNew(unittest.TestCase):
                 f.write(base + extra)
             self.assertEqual(load_site(self.DOMAIN).type, kind, extra)
         site = load_site(self.DOMAIN)
-        self.assertEqual(site.docroot, "/home/test-srv/test-srv.it/public")
+        self.assertEqual(site.docroot, "/home/test-srv/test-srv.test/public")
         for bad in ("", "TYPE=php\n", "TYPE=wat\nPHP=8.4\n", "PHP=8.4\nWEBROOT=dist\n", "TYPE=static\nWEBROOT=../x\n",
                     "TYPE=static\nWEBROOT=.git\n", "TYPE=nextjs\nPORT=3000\n", "TYPE=nextjs\nNODE=22\n",
                     "TYPE=nextjs\nNODE=22\nPORT=80\n", "TYPE=static\nPORT=3000\n"):
@@ -765,29 +765,29 @@ class Parser(unittest.TestCase):
         a = p.parse_args(["env", "unset", "example.com", "MAIL_HOST", "--yes"])
         self.assertTrue(a.yes)
         self.assertEqual(p.parse_args(["cert", "example.com"]).command, "cert")
-        a = p.parse_args(["site", "migrate", "x.it", "--from", "x-abc", "--overwrite", "--down"])
+        a = p.parse_args(["site", "migrate", "x.test", "--from", "x-abc", "--overwrite", "--down"])
         self.assertEqual((a.from_user, a.overwrite, a.down), ("x-abc", True, True))
-        a = p.parse_args(["site", "remove", "x.it", "--yes", "--purge"])
+        a = p.parse_args(["site", "remove", "x.test", "--yes", "--purge"])
         self.assertTrue(a.yes and a.purge)
         self.assertFalse(p.parse_args(["doctor"]).json)
-        a = p.parse_args(["db", "import", "x.it", "dump.sql.gz", "--yes"])
+        a = p.parse_args(["db", "import", "x.test", "dump.sql.gz", "--yes"])
         self.assertEqual((a.db_command, a.file, a.yes), ("import", "dump.sql.gz", True))
-        self.assertEqual(p.parse_args(["db", "dump", "x.it", "-o", "x.sql.gz"]).output, "x.sql.gz")
-        a = p.parse_args(["backup", "restore", "x.it", "--snapshot", "ab12cd34", "--yes"])
+        self.assertEqual(p.parse_args(["db", "dump", "x.test", "-o", "x.sql.gz"]).output, "x.sql.gz")
+        a = p.parse_args(["backup", "restore", "x.test", "--snapshot", "ab12cd34", "--yes"])
         self.assertEqual((a.snapshot, a.yes), ("ab12cd34", True))
-        self.assertEqual(p.parse_args(["backup", "restore", "x.it"]).snapshot, "latest")
+        self.assertEqual(p.parse_args(["backup", "restore", "x.test"]).snapshot, "latest")
         self.assertTrue(p.parse_args(["backup", "run", "--all"]).all)
-        a = p.parse_args(["env", "push", "x.it", "--yes", "--rm"])
+        a = p.parse_args(["env", "push", "x.test", "--yes", "--rm"])
         self.assertTrue(a.yes and a.rm)
-        self.assertTrue(p.parse_args(["env", "pull", "x.it", "--force"]).force)
-        a = p.parse_args(["dns", "ttl", "x.it", "300", "--yes"])
+        self.assertTrue(p.parse_args(["env", "pull", "x.test", "--force"]).force)
+        a = p.parse_args(["dns", "ttl", "x.test", "300", "--yes"])
         self.assertEqual((a.dns_command, a.seconds, a.yes), ("ttl", 300, True))
-        a = p.parse_args(["dns", "rm", "x.it", "TXT", "--id", "7"])
+        a = p.parse_args(["dns", "rm", "x.test", "TXT", "--id", "7"])
         self.assertEqual((a.value, a.record_id), (None, "7"))
-        a = p.parse_args(["dns", "add", "x.it", "TXT", "v=spf1 -all", "--ttl", "300"])
+        a = p.parse_args(["dns", "add", "x.test", "TXT", "v=spf1 -all", "--ttl", "300"])
         self.assertEqual((a.value, a.ttl), ("v=spf1 -all", 300))
-        self.assertTrue(p.parse_args(["site", "new", "x.it", "--storage-link"]).storage_link)
-        a = p.parse_args(["site", "new", "x.it", "--from-old", "--npm"])
+        self.assertTrue(p.parse_args(["site", "new", "x.test", "--storage-link"]).storage_link)
+        a = p.parse_args(["site", "new", "x.test", "--from-old", "--npm"])
         self.assertTrue(a.from_old and a.npm)
         self.assertEqual(p.parse_args(["monitor", "init"]).monitor_command, "init")
         a = p.parse_args(["php", "remove", "8.0", "--yes"])
@@ -891,27 +891,27 @@ class Monitor(unittest.TestCase):
         return self.T0 + datetime.timedelta(minutes=minutes)
 
     def test_which_checks(self):
-        self.assertTrue(monitor.is_problem(self.c("x.it", "https response", "error")))
+        self.assertTrue(monitor.is_problem(self.c("x.test", "https response", "error")))
         self.assertTrue(monitor.is_problem(self.c("server", "disk", "warning", "90% pieno")))
-        self.assertTrue(monitor.is_problem(self.c("x.it", "certificate", "warning", "expires on 2026-11-20 (14 days)")))
-        self.assertFalse(monitor.is_problem(self.c("x.it", "certificate", "warning", "self-signed")))
+        self.assertTrue(monitor.is_problem(self.c("x.test", "certificate", "warning", "expires on 2026-11-20 (14 days)")))
+        self.assertFalse(monitor.is_problem(self.c("x.test", "certificate", "warning", "self-signed")))
         self.assertFalse(monitor.is_problem(self.c("server", "reboot", "warning")))
-        self.assertFalse(monitor.is_problem(self.c("x.it", "configuration", "warning")))
+        self.assertFalse(monitor.is_problem(self.c("x.test", "configuration", "warning")))
         self.assertFalse(monitor.is_problem(self.c("server", "disk", "ok")))
 
     def test_alert_after_two_runs_then_resolved(self):
-        down = [self.c("x.it", "https response", "error", "HTTP 502", "orbit logs x.it laravel")]
+        down = [self.c("x.test", "https response", "error", "HTTP 502", "orbit logs x.test laravel")]
         state, msgs = monitor.evaluate(down, {}, self.at(0))
         self.assertEqual(msgs, [])  # a single run: it may be a deploy
         state, msgs = monitor.evaluate(down, state, self.at(5))
         self.assertEqual(len(msgs), 1)
         self.assertEqual(msgs[0]["priority"], "high")
-        self.assertIn("x.it: https response", msgs[0]["title"])
+        self.assertIn("x.test: https response", msgs[0]["title"])
         self.assertIn("HTTP 502", msgs[0]["body"])
-        self.assertIn("how to fix: orbit logs x.it laravel", msgs[0]["body"])
+        self.assertIn("how to fix: orbit logs x.test laravel", msgs[0]["body"])
         state, msgs = monitor.evaluate(down, state, self.at(10))
         self.assertEqual(msgs, [])  # already alerted
-        state, msgs = monitor.evaluate([self.c("x.it", "https response", "ok")], state, self.at(15))
+        state, msgs = monitor.evaluate([self.c("x.test", "https response", "ok")], state, self.at(15))
         self.assertEqual(state, {})
         self.assertIn("resolved", msgs[0]["title"])
         self.assertEqual(msgs[0]["priority"], "low")
@@ -935,7 +935,7 @@ class Monitor(unittest.TestCase):
         self.assertIn("since 2026-11-06 12:00", msgs[0]["body"])
 
     def test_many_problems_in_one_message(self):
-        checks = [self.c("a.it", "programs", "error", "stopped: a-queue"), self.c("b.it", "backup", "warning", "never done")]
+        checks = [self.c("a.test", "programs", "error", "stopped: a-queue"), self.c("b.test", "backup", "warning", "never done")]
         state, _ = monitor.evaluate(checks, {}, self.at(0))
         _, msgs = monitor.evaluate(checks, state, self.at(5))
         self.assertEqual(len(msgs), 1)
@@ -984,10 +984,10 @@ STATUS = {"load": [3.5, 1, 1], "cpus": 2, "memory": {"total": 100, "available": 
 class Dashboard(unittest.TestCase):
     """orbit ui: the parts with only the standard library (data, editor, startup)."""
 
-    CHECKS = [{"scope": "x.it", "name": "certificate", "status": "ok", "detail": "", "hint": ""},
-              {"scope": "x.it", "name": "https", "status": "error", "detail": "502", "hint": "orbit logs x.it nginx"},
-              {"scope": "x.it", "name": "backup", "status": "warning", "detail": "", "hint": ""}]
-    INFO = {"domain": "x.it", "created": True, "cert": {"type": "letsencrypt", "expires": "2027-01-28", "days": 10},
+    CHECKS = [{"scope": "x.test", "name": "certificate", "status": "ok", "detail": "", "hint": ""},
+              {"scope": "x.test", "name": "https", "status": "error", "detail": "502", "hint": "orbit logs x.test nginx"},
+              {"scope": "x.test", "name": "backup", "status": "warning", "detail": "", "hint": ""}]
+    INFO = {"domain": "x.test", "created": True, "cert": {"type": "letsencrypt", "expires": "2027-01-28", "days": 10},
             "programs": [{"name": "x-ssr", "state": "FATAL"}],
             "code": {"commit": "abc1234", "date": "2026-10-28T15:48:36+01:00", "subject": "fix"},
             "applied": {"commit": "def5678", "at": "2026-10-30T10:41:54+01:00"}}
@@ -1003,7 +1003,7 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(ui.worst(self.CHECKS), "error")
 
     def test_site_rows(self):
-        rows = ui.site_rows("x.it", self.INFO, load_site("example.com"))
+        rows = ui.site_rows("x.test", self.INFO, load_site("example.com"))
         self.assertIn(("certificate", "Let's Encrypt, expires on 28/01/2027 (10 days)", "error"), rows)
         self.assertIn(("program", "x-ssr FATAL", "error"), rows)
         self.assertIn("code abc1234 of 28/10/2026", self.text(rows))
@@ -1012,37 +1012,37 @@ class Dashboard(unittest.TestCase):
 
     def test_site_rows_versions(self):
         site = dataclasses.replace(load_site("example.com"), node="22", python="3.12")
-        self.assertIn("PHP 8.4 · Node 22 · Python 3.12", self.text(ui.site_rows("x.it", None, site)))
-        self.assertNotIn("Node", self.text(ui.site_rows("x.it", None, dataclasses.replace(site, node="", python=""))))
+        self.assertIn("PHP 8.4 · Node 22 · Python 3.12", self.text(ui.site_rows("x.test", None, site)))
+        self.assertNotIn("Node", self.text(ui.site_rows("x.test", None, dataclasses.replace(site, node="", python=""))))
 
     def test_site_rows_without_data(self):
-        self.assertIn("on its way", self.text(ui.site_rows("x.it", None)))
+        self.assertIn("on its way", self.text(ui.site_rows("x.test", None)))
 
     def test_runtime_rows(self):
-        php = [{"version": "8.3", "sites": ["a.it", "b.it"], "cli": False}, {"version": "8.4", "sites": [], "cli": True}]
-        self.assertEqual(ui.runtime_rows("php", php), [("8.3", "8.3", "a.it, b.it"), ("8.4", "8.4 · cli", "no site")])
-        node = {"versions": [{"major": "22", "version": "22.11.0", "sites": ["a.it"]}], "system": "22.23.4"}
+        php = [{"version": "8.3", "sites": ["a.test", "b.test"], "cli": False}, {"version": "8.4", "sites": [], "cli": True}]
+        self.assertEqual(ui.runtime_rows("php", php), [("8.3", "8.3", "a.test, b.test"), ("8.4", "8.4 · cli", "no site")])
+        node = {"versions": [{"major": "22", "version": "22.11.0", "sites": ["a.test"]}], "system": "22.23.4"}
         self.assertEqual(ui.runtime_rows("node", node),
-                         [("22", "22.11.0", "a.it"), ("system", "22.23.4 (NodeSource)", "the sites without NODE")])
+                         [("22", "22.11.0", "a.test"), ("system", "22.23.4 (NodeSource)", "the sites without NODE")])
         python = {"uv": "0.9.0", "versions": [{"version": "3.12", "patch": "3.12.10", "sites": [], "venvs": ["/v"]}]}
         self.assertEqual(ui.runtime_rows("python", python), [("3.12", "3.12.10", "no site, 1 environments")])
         self.assertEqual(ui.runtime_rows("python", {"uv": None, "versions": []}), [])
         self.assertEqual((ui.human_size(262144), ui.human_size(512)), ("256.0K", "512B"))
 
     def test_git_changes(self):
-        rows = ui.parse_porcelain(" M sites/a.it/cron\n?? sites/b.it/php.conf\nD  docs/x.md\n"
+        rows = ui.parse_porcelain(" M sites/a.test/cron\n?? sites/b.test/php.conf\nD  docs/x.md\n"
                                   "R  old.txt -> templates/site/cron\n")
         self.assertEqual([(r["status"], r["path"]) for r in rows],
-                         [("modified", "sites/a.it/cron"), ("new", "sites/b.it/php.conf"), ("removed", "docs/x.md"),
+                         [("modified", "sites/a.test/cron"), ("new", "sites/b.test/php.conf"), ("removed", "docs/x.md"),
                           ("renamed", "templates/site/cron")])
-        domains = ["a.it", "b.it", "c.it"]
-        self.assertEqual(ui.affected_sites([r["path"] for r in rows], domains), ["a.it", "b.it"])
+        domains = ["a.test", "b.test", "c.test"]
+        self.assertEqual(ui.affected_sites([r["path"] for r in rows], domains), ["a.test", "b.test"])
         self.assertEqual(ui.affected_sites(["docs/orbit.md"], domains), [])
         self.assertEqual(ui.affected_sites(["templates/nginx.conf"], domains), domains)
         self.assertEqual(ui.affected_sites(["templates/types/php/nginx-locations.conf"], domains), domains)
         self.assertEqual(ui.affected_sites(["templates/types/php/deploy.sh"], domains), [])
         self.assertEqual(ui.affected_sites(["templates/nginx.conf"], domains), domains)
-        self.assertEqual(ui.affected_sites(["sites/nuovo.it/site.env"], domains), [])  # not listed yet
+        self.assertEqual(ui.affected_sites(["sites/new.test/site.env"], domains), [])  # not listed yet
         self.assertTrue(ui.git_log(2))
 
     def test_prefs_and_system(self):
@@ -1060,8 +1060,8 @@ class Dashboard(unittest.TestCase):
             try:
                 self.assertEqual(ui.load_cache("h"), ({}, None))
                 when = datetime.datetime(2026, 11, 7, 14, 32)
-                ui.save_cache("h", {"sites": [{"domain": "a.it"}], "doctor": None}, when)
-                self.assertEqual(ui.load_cache("h"), ({"sites": [{"domain": "a.it"}], "doctor": None}, when))
+                ui.save_cache("h", {"sites": [{"domain": "a.test"}], "doctor": None}, when)
+                self.assertEqual(ui.load_cache("h"), ({"sites": [{"domain": "a.test"}], "doctor": None}, when))
                 self.assertEqual(os.stat(ui.cache_path("h")).st_mode & 0o777, 0o600)
                 self.assertEqual(ui.load_cache("other"), ({}, None))  # one file per server
                 with open(ui.cache_path("h"), "w") as f:
@@ -1088,9 +1088,9 @@ class Dashboard(unittest.TestCase):
             ui.run()
 
     def test_env_row(self):
-        self.assertEqual(ui.env_row("x.it", None), (".env", "no local copy", "dim"))
-        self.assertEqual(ui.env_row("x.it", "modified")[2], "warning")
-        self.assertIn(ui.env_row("x.it", "same"), ui.site_rows("x.it", None, load_site("example.com"), "same"))
+        self.assertEqual(ui.env_row("x.test", None), (".env", "no local copy", "dim"))
+        self.assertEqual(ui.env_row("x.test", "modified")[2], "warning")
+        self.assertIn(ui.env_row("x.test", "same"), ui.site_rows("x.test", None, load_site("example.com"), "same"))
 
     def test_editor(self):
         self.assertEqual(ui.editor_cmd({"EDITOR": "code"}), ["code", "--wait"])
@@ -1102,15 +1102,15 @@ class Dashboard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             saved, envfile.SITES = envfile.SITES, tmp
             try:
-                os.makedirs(f"{tmp}/x.it")
-                local, base = envfile.paths("x.it")
-                self.assertIsNone(envfile.state("x.it"))
+                os.makedirs(f"{tmp}/x.test")
+                local, base = envfile.paths("x.test")
+                self.assertIsNone(envfile.state("x.test"))
                 envfile._write_private(local, b"A=1\n")
                 envfile._write_private(base, (ops.env_hash(b"A=1\n") + "\n").encode())
-                self.assertEqual(envfile.state("x.it"), "same")
+                self.assertEqual(envfile.state("x.test"), "same")
                 envfile._write_private(local, b"A=2\n")
-                self.assertEqual(envfile.state("x.it"), "modified")
-                envfile.remove_local("x.it")
+                self.assertEqual(envfile.state("x.test"), "modified")
+                envfile.remove_local("x.test")
                 self.assertFalse(os.path.exists(local) or os.path.exists(base))
             finally:
                 envfile.SITES = saved
@@ -1148,19 +1148,19 @@ class Crons(unittest.TestCase):
 
     def test_file_and_entries(self):
         text = ("# comment\nSHELL=/bin/bash\nPATH=/usr/bin:/bin\n"
-                "* * * * * prova php artisan schedule:run >> /dev/null 2>&1\n@daily root /usr/bin/true\n")
+                "* * * * * demo php artisan schedule:run >> /dev/null 2>&1\n@daily root /usr/bin/true\n")
         env, rows = crons.parse_file(text)
         self.assertEqual(env, {"SHELL": "/bin/bash", "PATH": "/usr/bin:/bin"})
-        self.assertEqual([(r["schedule"], r["user"]) for r in rows], [("* * * * *", "prova"), ("@daily", "root")])
+        self.assertEqual([(r["schedule"], r["user"]) for r in rows], [("* * * * *", "demo"), ("@daily", "root")])
         self.assertEqual(rows[0]["command"], "php artisan schedule:run >> /dev/null 2>&1")
-        journal = ("2026-11-06T16:30:01+01:00 server CRON[1]: (prova) CMD (php artisan schedule:run >> /dev/null 2>&1)\n"
+        journal = ("2026-11-06T16:30:01+01:00 server CRON[1]: (demo) CMD (php artisan schedule:run >> /dev/null 2>&1)\n"
                    "2026-11-06T16:30:01+01:00 server CRON[2]: (root) CMD (other)\n")
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("jobs", "srv-prova"):
+            for name in ("jobs", "srv-demo"):
                 with open(f"{tmp}/{name}", "w") as f:
                     f.write(text)
             rows = crons.entries(tmp, self.NOW, journal)
-        self.assertEqual([r["id"] for r in rows], ["jobs:1", "jobs:2", "srv-prova:1", "srv-prova:2"])
+        self.assertEqual([r["id"] for r in rows], ["jobs:1", "jobs:2", "srv-demo:1", "srv-demo:2"])
         self.assertEqual([r["kind"] for r in rows], ["system", "system", "orbit", "orbit"])
         self.assertEqual(rows[0]["last"], "2026-11-06T16:30:01+01:00")
         self.assertIsNone(rows[1]["last"])
@@ -1245,9 +1245,9 @@ class Security(unittest.TestCase):
     def test_fail2ban(self):
         text = ("Status for the jail: sshd\n|- Filter\n|  |- Currently failed:\t3\n|  |- Total failed:\t1234\n"
                 "`- Actions\n   |- Currently banned:\t2\n   |- Total banned:\t261\n"
-                "   `- Banned IP list:\t1.2.3.4 5.6.7.8\n")
+                "   `- Banned IP list:\t198.51.100.4 198.51.100.8\n")
         self.assertEqual(security.parse_fail2ban(text), {"failed_now": 3, "failed_total": 1234, "banned_now": 2,
-                                                         "banned_total": 261, "banned": ["1.2.3.4", "5.6.7.8"]})
+                                                         "banned_total": 261, "banned": ["198.51.100.4", "198.51.100.8"]})
 
     def test_sshd_and_keys(self):
         ssh = security.parse_sshd("port 22\npermitrootlogin without-password\npasswordauthentication no\nx11forwarding no\n")
@@ -1257,17 +1257,17 @@ class Security(unittest.TestCase):
 
     def test_logins(self):
         now = datetime.datetime(2026, 11, 6, 18, 0, tzinfo=datetime.timezone.utc)
-        text = ("2026-11-06T10:00:00+00:00 h sshd[1]: Accepted publickey for root from 1.2.3.4 port 5 ssh2: ED25519 x\n"
+        text = ("2026-11-06T10:00:00+00:00 h sshd[1]: Accepted publickey for root from 198.51.100.4 port 5 ssh2: ED25519 x\n"
                 "2026-11-06T11:00:00+00:00 h sshd[2]: Invalid user admin from 9.9.9.9 port 6\n"
                 "2026-11-04T11:00:00+00:00 h sshd[3]: Invalid user old from 9.9.9.9 port 6\n"
-                "2026-11-06T12:00:00+00:00 h sshd-session[4]: Accepted publickey for prova from 5.6.7.8 port 7 ssh2\n")
+                "2026-11-06T12:00:00+00:00 h sshd-session[4]: Accepted publickey for demo from 198.51.100.8 port 7 ssh2\n")
         logins = security.parse_logins(text, now)
-        self.assertEqual([(x["user"], x["ip"]) for x in logins["accepted"]], [("prova", "5.6.7.8"), ("root", "1.2.3.4")])
+        self.assertEqual([(x["user"], x["ip"]) for x in logins["accepted"]], [("demo", "198.51.100.8"), ("root", "198.51.100.4")])
         self.assertEqual(logins["failed_24h"], 1)
 
     def test_unban_checks_ip(self):
         with self.assertRaises(SrvError):
-            security.unban("1.2.3.4; rm -rf /")
+            security.unban("198.51.100.4; rm -rf /")
 
 
 class Services(unittest.TestCase):
@@ -1300,14 +1300,14 @@ except ImportError:
 
 class SiteWizard(unittest.TestCase):
     def test_site_new_args(self):
-        self.assertEqual(ui.site_new_args("a.it", "laravel", "git@github.com:m/p.git"),
-                         ["site", "new", "a.it", "--type", "laravel", "--repo", "git@github.com:m/p.git"])
-        self.assertEqual(ui.site_new_args("a.it", "laravel", "r", branch="dev", php="8.3", mysql=True, frontend="ssr"),
-                         ["site", "new", "a.it", "--type", "laravel", "--repo", "r", "--branch", "dev", "--php", "8.3",
+        self.assertEqual(ui.site_new_args("a.test", "laravel", "git@github.com:m/p.git"),
+                         ["site", "new", "a.test", "--type", "laravel", "--repo", "git@github.com:m/p.git"])
+        self.assertEqual(ui.site_new_args("a.test", "laravel", "r", branch="dev", php="8.3", mysql=True, frontend="ssr"),
+                         ["site", "new", "a.test", "--type", "laravel", "--repo", "r", "--branch", "dev", "--php", "8.3",
                           "--db", "mysql", "--ssr"])
-        self.assertEqual(ui.site_new_args("a.it", "nextjs", "r", port="3005")[-2:], ["--port", "3005"])
+        self.assertEqual(ui.site_new_args("a.test", "nextjs", "r", port="3005")[-2:], ["--port", "3005"])
         # the guided setup's options are the ones site new accepts
-        a = cli._parser().parse_args(ui.site_new_args("a.it", "static", "r", frontend="npm", webroot="dist"))
+        a = cli._parser().parse_args(ui.site_new_args("a.test", "static", "r", frontend="npm", webroot="dist"))
         self.assertEqual((a.kind, a.webroot, a.npm), ("static", "dist", True))
         self.assertEqual([k for k, _ in ui.SITE_TYPES], list(cli.TYPES))
 
@@ -1338,7 +1338,7 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
         self.domain = domain
         data = {"status": STATUS,
                 "sites": [{**Dashboard.INFO, "domain": domain, "programs": []}],
-                "db": [{"name": "prova", "size": 262144, "tables": 9, "site": domain, "user": "prova"}],
+                "db": [{"name": "demo", "size": 262144, "tables": 9, "site": domain, "user": "demo"}],
                 "php": [{"version": "8.4", "sites": [domain], "cli": True}],
                 "node": {"versions": [], "system": None}, "python": {"uv": None, "versions": []},
                 "service": {"services": [{"name": "nginx", "description": "web server", "active": "active",
@@ -1347,7 +1347,7 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
                                          {"name": "ssh", "description": "ssh access", "active": "active",
                                           "sub": "running", "since": None, "memory": None, "reload": True,
                                           "restart": False}],
-                            "workers": [{"name": "prova-queue", "state": "FATAL", "info": "", "site": domain,
+                            "workers": [{"name": "demo-queue", "state": "FATAL", "info": "", "site": domain,
                                          "program": "queue"}]},
                 "security": {"firewall": {"active": True, "default": "deny (incoming)", "rules": []},
                              "fail2ban": {"failed_now": 0, "failed_total": 5, "banned_now": 1, "banned_total": 9,
@@ -1367,8 +1367,8 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
                      "url": "https://osv.dev/vulnerability/GHSA-1"},
                     {"kind": "package", "severity": "critical", "ecosystem": "npm", "package": "c", "version": "1",
                      "id": "GHSA-2", "aliases": [], "summary": "build only", "fixed": [], "scope": "build"}]}},
-                "cron": [{"id": "prova:1", "file": "prova", "kind": "site", "site": domain, "schedule": "* * * * *",
-                          "human": "every minute", "user": "prova", "command": "php artisan schedule:run",
+                "cron": [{"id": "demo:1", "file": "demo", "kind": "site", "site": domain, "schedule": "* * * * *",
+                          "human": "every minute", "user": "demo", "command": "php artisan schedule:run",
                           "next": None, "last": None}],
                 "doctor": [{"scope": domain, "name": "https", "status": "error", "detail": "502", "hint": "look at the logs"},
                            {"scope": "server", "name": "reboot", "status": "warning", "detail": "", "hint": ""}]}
@@ -1495,7 +1495,7 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
             await self.wait_data(app, pilot)
             app.select(("databases", None))
             await pilot.pause(0.1)
-            await pilot.press("enter", "enter")  # table, then the row of "prova"
+            await pilot.press("enter", "enter")  # table, then the row of "demo"
             await pilot.pause(0.2)
             self.assertIsInstance(app.screen, self.tui.Pick)
             await pilot.press("5")  # delete
@@ -1505,9 +1505,17 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls, [])
             await pilot.press("enter", "5")
             await pilot.pause(0.2)
-            await pilot.press(*"prova", "enter")
+            await pilot.press(*"demo", "enter")
             await pilot.pause(0.2)
             self.assertEqual(self.calls, [["db", "drop", self.domain, "--yes"]])
+
+    async def until(self, pilot, condition, timeout=5.0):
+        """Waits for the condition instead of a fixed pause: the tests also run on slow CI machines."""
+        for _ in range(int(timeout / 0.05)):
+            if condition():
+                return True
+            await pilot.pause(0.05)
+        return bool(condition())
 
     async def open_row(self, app, pilot, kind):
         app.select((kind, None))
@@ -1535,10 +1543,10 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
             await self.wait_data(app, pilot)
             await self.open_row(app, pilot, "cronjobs")
             await pilot.press("1")  # run now
-            await pilot.pause(0.2)
+            self.assertTrue(await self.until(pilot, lambda: isinstance(app.screen, self.tui.Confirm)))
             await pilot.press("y")
-            await pilot.pause(0.3)
-            self.assertEqual(self.calls, [["cron", "run", "prova:1"]])
+            self.assertTrue(await self.until(pilot, lambda: self.calls))
+            self.assertEqual(self.calls, [["cron", "run", "demo:1"]])
 
     async def test_commit_from_changes(self):
         path = f"sites/{self.domain}/cron"
@@ -1578,24 +1586,24 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
 
             await answer("plus")
             self.assertIsInstance(app.screen, self.tui.Ask)
-            await answer(*"test-ui.it", "enter")
+            await answer(*"test-ui.test", "enter")
             self.assertIsInstance(app.screen, self.tui.Pick)
             await answer("down", "down", "enter")  # static
             await answer(*"git@github.com:m/p.git", "enter")
             await answer("enter")  # branch: main
             await answer("down", "enter")  # npm ci and npm run build
             await answer(*"dist", "enter")  # WEBROOT
-            await answer("y")  # creates sites/test-ui.it/
+            await answer("y")  # creates sites/test-ui.test/
             await answer("y")  # commit
             await answer("y")  # site create
             self.assertIsInstance(app.screen, self.tui.Confirm)  # static: the deploy right away
             await answer("n")
-            path = "sites/test-ui.it"
+            path = "sites/test-ui.test"
             self.assertEqual(self.calls, [
-                ["site", "new", "test-ui.it", "--type", "static", "--repo", "git@github.com:m/p.git",
+                ["site", "new", "test-ui.test", "--type", "static", "--repo", "git@github.com:m/p.git",
                  "--webroot", "dist", "--npm"],
-                ["git", "add", "--", path], ["git", "commit", "-m", "feat: test-ui.it", "--", path],
-                ["site", "create", "test-ui.it"]])
+                ["git", "add", "--", path], ["git", "commit", "-m", "feat: test-ui.test", "--", path],
+                ["site", "create", "test-ui.test"]])
 
     async def test_new_site_cancelled(self):
         app = self.tui.OrbitApp()
@@ -1610,7 +1618,7 @@ class DashboardApp(unittest.IsolatedAsyncioTestCase):
             self.assertIs(app.screen, app.screen_stack[0])
             await pilot.press("plus")
             await pilot.pause(0.15)
-            await pilot.press(*"other.it", "enter")
+            await pilot.press(*"other.test", "enter")
             await pilot.pause(0.15)
             await pilot.press("escape")  # no type: cancelled
             await pilot.pause(0.15)

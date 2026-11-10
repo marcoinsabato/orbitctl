@@ -258,7 +258,8 @@ def remove(domain: str, yes: bool, purge: bool) -> int:
     if code == 0 and yes:
         if purge:
             # the site's key no longer exists: the deploy key on GitHub is not needed
-            print(f"deploy key on GitHub: {remove_deploy_key(site.repo, f'srv {server['HOST']} {site.user}')}")
+            title = f"srv {server['HOST']} {site.user}"
+            print(f"deploy key on GitHub: {remove_deploy_key(site.repo, title)}")
         print(f"\nTo finish, if the site is not coming back: git rm -r sites/{domain} && git commit -m \"chore: remove {domain}\"")
     return code
 

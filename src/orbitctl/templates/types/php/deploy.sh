@@ -16,4 +16,4 @@ npm run build
 # [/npm]
 # OPcache keeps the PHP files in memory: after the pull it rereads them by itself (validate_timestamps)
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

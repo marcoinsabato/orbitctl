@@ -35,4 +35,4 @@ php${PHP} artisan queue:restart
 php${PHP} artisan inertia:stop-ssr || true
 # [/ssr]
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

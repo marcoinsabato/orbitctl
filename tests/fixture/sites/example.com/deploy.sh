@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Deploy di example.com. Lo lancia GitHub Actions al push, o a mano come utente del sito.
-# Le variabili di site.env (DOMAIN, BRANCH, PHP) le riempie srv apply.
+# Deploy of example.com. GitHub Actions runs it on push, or by hand as the site's user.
+# orbit apply fills in the site.env variables (DOMAIN, BRANCH, PHP).
 set -euo pipefail
-# node, npm e python della versione del sito (NODE e PYTHON in site.env), messi lì da srv apply
+# node, npm and python of the site's version (NODE and PYTHON in site.env), put there by orbit apply
 export PATH="$HOME/bin:$PATH"
 cd ~/${DOMAIN}
 
 git pull --ff-only origin ${BRANCH}
 php${PHP} /usr/local/bin/composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-# l'SSR di Inertia (bootstrap/ssr/app.js) importa react a runtime: servono le dipendenze di produzione
+# Inertia's SSR (bootstrap/ssr/app.js) imports react at runtime: it needs the production dependencies
 npm ci --omit=dev
 touch database/database.sqlite
 php${PHP} artisan migrate --force
 php${PHP} artisan optimize
-# supervisor riavvia l'SSR con il bundle nuovo
+# supervisor restarts the SSR with the new bundle
 php${PHP} artisan inertia:stop-ssr || true
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

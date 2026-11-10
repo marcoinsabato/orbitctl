@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Deploy di ${DOMAIN}. Lo lancia GitHub Actions al push, o srv deploy.
-# Le variabili di site.env (DOMAIN, BRANCH, PHP) le riempie srv apply.
+# Deploy of ${DOMAIN}. GitHub Actions runs it on push, or orbit deploy.
+# orbit apply fills in the site.env variables (DOMAIN, BRANCH, PHP).
 set -euo pipefail
 cd ~/${DOMAIN}
 
 git pull --ff-only origin ${BRANCH}
 php${PHP} /usr/local/bin/composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-# public/storage -> storage/app/public, i file caricati; se c'è già non lo tocca
+# public/storage -> storage/app/public, the uploaded files; left alone if already there
 php${PHP} artisan storage:link
 php${PHP} artisan migrate --force
 php${PHP} artisan optimize
-# i worker finiscono il job in corso e supervisor li riavvia con il codice nuovo
+# the workers finish the current job and supervisor restarts them with the new code
 php${PHP} artisan queue:restart
 
-echo "${DOMAIN}: deploy fatto."
+echo "${DOMAIN}: deploy done."

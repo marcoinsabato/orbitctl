@@ -55,6 +55,7 @@ fi
 
 # The sites' processes (PHP-FPM, supervisor, cron) see in /proc only those of their own user.
 # Per service and not with hidepid in fstab, which breaks polkit and logind on Ubuntu.
+# shellcheck disable=SC2086 # one argument per version
 for unit in $(printf 'php%s-fpm ' $PHP_VERSIONS) supervisor cron; do
   dropin="/etc/systemd/system/$unit.service.d/10-protect-proc.conf"
   [ -f "$dropin" ] && continue
