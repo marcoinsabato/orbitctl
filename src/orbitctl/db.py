@@ -156,7 +156,7 @@ def dump(site: Site, out) -> None:
 
 def backup(site: Site) -> dict:
     os.makedirs(ops.BACKUPS, mode=0o700, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")  # an import and a drop can fall in the same minute
     path = f"{ops.BACKUPS}/{site.domain}-db-{stamp}.sql.gz"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
