@@ -22,8 +22,8 @@ installs, removes and updates them, without manual ssh.
 
 ## PHP
 
-PHP comes from Ondřej Surý's repository, as in `bootstrap.sh`, with these
-packages: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath,
+PHP comes from Ondřej Surý's repository, `packages.sury.org`, as in
+`bootstrap.sh` ([below](#the-php-repository)), with these packages: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath,
 gd, opcache, redis. `install` also does the following:
 - it sets the generic `www` pool to `ondemand`, so no process runs;
 - it sets `ProtectProc=invisible` for PHP-FPM;
@@ -62,6 +62,32 @@ above 90%, or when OPcache was emptied for lack of space.
 
 PHP updates itself with `unattended-upgrades`. `remove` runs `apt-get purge` on
 every `php<version>-*` package and removes `/etc/php/<version>`.
+
+### The PHP repository
+
+`orbit php repository` sets up `packages.sury.org`:
+- its key, from the `debsuryorg-archive-keyring` package, in
+  `/usr/share/keyrings/`. The package then keeps the key up to date from the
+  repository itself;
+- the source, `/etc/apt/sources.list.d/php.sources`;
+- `origin=deb.sury.org` in `/etc/apt/apt.conf.d/51unattended-upgrades-sites`,
+  so PHP updates itself.
+
+`bootstrap.sh` and `orbit php install` run it. You can run it again: it changes
+only what is missing.
+
+Servers prepared before December 2026 use Ondřej's Launchpad PPA
+(`ppa:ondrej/php`), which is being retired. Its `Label` changed to
+`PPA for PHP (deprecated)`, so `apt-get update` fails, and with it
+`orbit php|redis install`. Accepting the new label isn't enough:
+when the PPA closes, PHP stops receiving updates without any warning.
+`orbit php repository` moves the server. It removes the PPA's source and
+replaces `origin=LP-PPA-ondrej-php` in the automatic updates. It doesn't
+upgrade or restart anything. The packages are the same, rebuilt with new
+versions (`+debsuryorg`), so the next run of `unattended-upgrades` upgrades
+PHP and restarts PHP-FPM. To do it yourself when traffic is low:
+`apt-get upgrade` on the server. `orbit doctor` warns (`updates`) while a
+server still uses the PPA.
 
 In the site's files, always write `php${PHP}`, never plain `php`
 ([site-config.md](site-config.md#the-sites-files)).

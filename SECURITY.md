@@ -93,7 +93,7 @@ operator's shell has the operator's access.
 
 Outgoing connections from the server:
 - the sites' git hosts;
-- Ubuntu's and the ondrej PPA's package mirrors;
+- Ubuntu's package mirrors and `packages.sury.org` (PHP);
 - nodejs.org, astral.sh (uv) and getcomposer.org;
 - Let's Encrypt;
 - `api.osv.dev` for the audit;
@@ -107,8 +107,9 @@ Outgoing connections from the server:
 - The code that runs on the server is the code on the operator's computer,
   shipped over SSH on each command. The server never downloads orbit from
   PyPI or GitHub.
-- System software comes from Ubuntu and from Ondřej Surý's PHP PPA, through
-  apt with signed repositories.
+- System software comes from Ubuntu and from Ondřej Surý's PHP repository
+  (`packages.sury.org`), through apt with signed repositories. The
+  repository's key arrives once over HTTPS, as a package from the same site.
 - Node binaries are checked against nodejs.org's `SHASUMS256.txt`, downloaded
   over HTTPS from the same site. That detects corruption, but not a compromise
   of nodejs.org.

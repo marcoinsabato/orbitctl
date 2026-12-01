@@ -817,6 +817,28 @@ class Runtimes(unittest.TestCase):
         self.assertEqual(tuple(dict.fromkeys(found)), runtimes.PHP_EXTENSIONS)  # fpm comes back in systemctl restart
         self.assertEqual(runtimes.php_packages("8.3")[0], "php8.3-fpm")
 
+    def test_php_repository(self):
+        sources = runtimes.sury_sources("noble")
+        self.assertIn("URIs: https://packages.sury.org/php/\nSuites: noble\n", sources)
+        self.assertIn(f"Signed-By: {runtimes.SURY_KEYRING}\n", sources)
+        with open(os.path.join(ENGINE, "bootstrap.sh")) as f:
+            boot = f.read()
+        self.assertNotIn("add-apt-repository", boot)
+        # the repository before the first apt-get update, which fails on the retired PPA
+        self.assertLess(boot.index("\norbit php repository\n"), boot.index("\napt-get update\n"))
+
+    def test_unattended_sites(self):
+        fresh = runtimes.unattended_sites(None)
+        self.assertEqual(fresh, 'Unattended-Upgrade::Origins-Pattern {\n    "origin=deb.sury.org";\n};\n')
+        old = ('Unattended-Upgrade::Origins-Pattern {\n    "origin=LP-PPA-ondrej-php";\n'
+               '    "origin=. ,suite=nodistro,label=. nodesource";\n};\n')
+        moved = runtimes.unattended_sites(old)
+        self.assertNotIn("ondrej", moved)
+        self.assertIn('"origin=deb.sury.org";', moved)
+        self.assertIn("nodesource", moved)  # the other lines stay
+        self.assertEqual(runtimes.unattended_sites(moved), moved)
+        self.assertEqual(runtimes.unattended_sites(fresh), fresh)
+
     def test_node_latest(self):
         shasums = ("aaa  node-v22.11.0-darwin-arm64.tar.gz\n"
                    "bbb  node-v22.11.0-linux-x64.tar.gz\n"

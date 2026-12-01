@@ -25,8 +25,10 @@ then fails because the server isn't ready yet.
 | Step | Detail | Files on the server |
 |---|---|---|
 | Timezone | `TIMEZONE`, from the environment or from `server.env`; unchanged if not set | |
+| orbit | marks the server, links the launcher | `/etc/srv-server`, `/usr/local/bin/orbit` |
+| PHP repository | `orbit php repository`: `packages.sury.org` with its key, PHP in the automatic updates, the old Launchpad PPA removed. Before any `apt-get update`, which fails on the PPA ([runtimes.md](runtimes.md#the-php-repository)) | `/etc/apt/sources.list.d/php.sources`, `/etc/apt/apt.conf.d/51unattended-upgrades-sites` |
 | Base packages | `apt upgrade`, then nginx, supervisor, sqlite3, ssl-cert, certbot, ufw, fail2ban, unattended-upgrades, restic, git, curl, unzip, gettext-base | |
-| PHP | the `ondrej/php` PPA. For each version in `PHP_VERSIONS`: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath, gd, opcache, redis | `/etc/php/<v>/` |
+| PHP | for each version in `PHP_VERSIONS`: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath, gd, opcache, redis | `/etc/php/<v>/` |
 | Generic pool | each version's `www` pool switches to `pm = ondemand`. It stays, because php-fpm doesn't start without a pool, but it keeps no processes running | `/etc/php/<v>/fpm/pool.d/www.conf` |
 | MySQL | with `MYSQL=1`, or if already installed ([db.md](db.md)) | `/etc/mysql/mysql.conf.d/90-srv.cnf` |
 | Composer | only if missing | `/usr/local/bin/composer` |
@@ -36,9 +38,8 @@ then fails because the server isn't ready yet.
 | The sites' SSH | the `sites` group: for its users, sshd reads the keys from a root-owned file, not from `~/.ssh`, which the user could change | `/etc/ssh/sshd_config.d/90-sites.conf`, `/etc/ssh/authorized_keys/` |
 | ufw | opens OpenSSH and Nginx Full (80, 443), then enables it | |
 | fail2ban | enabled with Ubuntu's configuration (`sshd` jail) | |
-| Updates | `unattended-upgrades` on: Ubuntu's security updates, and PHP's (the ondrej PPA). Node and Python don't come from apt: `orbit node\|python update` updates them, on Mondays. No automatic reboot | `/etc/apt/apt.conf.d/51unattended-upgrades-sites` |
+| Updates | `unattended-upgrades` on: Ubuntu's security updates, and PHP's (`packages.sury.org`, see above). Node and Python don't come from apt: `orbit node\|python update` updates them, on Mondays. No automatic reboot | |
 | Swap | a 2 GB file, only if `/swapfile` isn't already active | `/swapfile`, `/etc/fstab` |
-| orbit | marks the server, links the launcher | `/etc/srv-server`, `/usr/local/bin/orbit` |
 | Runtimes | `orbit php install` for each version (OPcache settings), `orbit node install $NODE_MAJOR`: the official nodejs.org binaries, and the cron that updates them ([runtimes.md](runtimes.md)). No system Node in `/usr/bin` | `/opt/node/<major>`, `/etc/cron.d/srv-runtimes` |
 | Redis | with `REDIS=1`: `orbit redis install` ([redis.md](redis.md)) | |
 | Audit | `orbit audit cron`: the sites' security checks every night | `/etc/cron.d/srv-audit` |
@@ -88,6 +89,6 @@ fail2ban-client status sshd
 ufw status
 swapon --show
 # PHP must be among the packages unattended-upgrades updates
-apt-cache policy | grep ondrej      # the PPA's origin must be o=LP-PPA-ondrej-php
-unattended-upgrade --dry-run --debug 2>&1 | grep -i -e 'allowed origins' -e ondrej
+apt-cache policy | grep sury        # the repository's origin must be o=deb.sury.org
+unattended-upgrade --dry-run --debug 2>&1 | grep -i -e 'allowed origins' -e sury
 ```

@@ -17,15 +17,22 @@ export DEBIAN_FRONTEND=noninteractive
 project="$(cd "$(dirname "$0")/.." && pwd)"
 TIMEZONE="${TIMEZONE:-$(sed -n 's/^TIMEZONE=//p' "$project/server.env" 2>/dev/null | tr -d '"' | tail -n 1 || true)}"
 if [ -n "$TIMEZONE" ]; then timedatectl set-timezone "$TIMEZONE"; fi
+
+# orbit: here the commands run locally instead of being forwarded over ssh, and orbit is in the PATH.
+# This script is in the package (/root/server/orbitctl), the orbit launcher in the folder above.
+touch /etc/srv-server
+ln -sfn "$project/orbit" /usr/local/bin/orbit
+# PHP's repository, packages.sury.org with its key, and PHP in the automatic updates. Before any apt-get update:
+# it removes the old Launchpad PPA (ppa:ondrej/php), being retired, on which apt-get update fails
+orbit php repository
+
 apt-get update
 apt-get -y upgrade
-apt-get -y install software-properties-common ca-certificates curl git unzip gettext-base \
+apt-get -y install ca-certificates curl git unzip gettext-base \
   nginx supervisor sqlite3 ssl-cert certbot ufw fail2ban unattended-upgrades restic psmisc
 
-# PHP: one or more versions from Ondrej Sury's repository. After the first run: orbit php install <version>,
-# with the same packages (PHP_EXTENSIONS in orbitctl/runtimes.py: keep the two lists equal)
-add-apt-repository -y ppa:ondrej/php
-apt-get update
+# PHP: one or more versions from Ondrej Sury's repository (set up above). After the first run:
+# orbit php install <version>, with the same packages (PHP_EXTENSIONS in orbitctl/runtimes.py: keep the two lists equal)
 for v in $PHP_VERSIONS; do
   apt-get -y install "php$v-fpm" "php$v-cli" "php$v-sqlite3" "php$v-mysql" "php$v-mbstring" \
     "php$v-xml" "php$v-curl" "php$v-zip" "php$v-intl" "php$v-bcmath" "php$v-gd" "php$v-opcache" \
@@ -92,13 +99,9 @@ ufw --force enable
 
 systemctl enable --now fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades
-# by default only Ubuntu's packages: PHP (ondrej ppa) must update by itself too.
+# by default only Ubuntu's packages: PHP (packages.sury.org) updates by itself too, through
+# /etc/apt/apt.conf.d/51unattended-upgrades-sites, written by orbit php repository above.
 # Node and Python do not come from apt: orbit node|python update updates them, from orbit's cron
-cat > /etc/apt/apt.conf.d/51unattended-upgrades-sites <<'EOF'
-Unattended-Upgrade::Origins-Pattern {
-    "origin=LP-PPA-ondrej-php";
-};
-EOF
 
 if ! swapon --show | grep -q /swapfile; then
   fallocate -l "$SWAP_SIZE" /swapfile
@@ -107,11 +110,6 @@ if ! swapon --show | grep -q /swapfile; then
   swapon /swapfile
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
-
-# orbit: here the commands run locally instead of being forwarded over ssh, and orbit is in the PATH.
-# This script is in the package (/root/server/orbitctl), the orbit launcher in the folder above.
-touch /etc/srv-server
-ln -sfn "$project/orbit" /usr/local/bin/orbit
 
 # PHP: orbit's settings (OPcache, 90-orbit.ini); the packages are already there, so only those
 for v in $PHP_VERSIONS; do

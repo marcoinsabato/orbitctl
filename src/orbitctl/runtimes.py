@@ -1,6 +1,7 @@
 """orbit php|node|python: the versions installed on the server, one per site. Runs on the server, as root.
 
-- PHP from Ondrej Sury's repository (apt), several versions side by side: PHP= in site.env.
+- PHP from Ondrej Sury's repository, packages.sury.org (apt), several versions side by side: PHP= in site.env.
+  It replaces his Launchpad PPA (ppa:ondrej/php), which is being retired: orbit php repository moves a server.
 - Node from the official nodejs.org binaries, in /opt/node/<major>: NODE= in site.env.
 - Python with uv, in /opt/python: PYTHON= in site.env. uv is in /opt/uv; /usr/local/bin/uv runs it
   with UV_PYTHON_INSTALL_DIR=/opt/python, so sites, workers and crons find the same Pythons.
@@ -28,6 +29,15 @@ from .config import SrvError, list_domains, load_site
 
 # The same packages as bootstrap.sh (a test checks that the two lists are equal)
 PHP_EXTENSIONS = ("fpm", "cli", "sqlite3", "mysql", "mbstring", "xml", "curl", "zip", "intl", "bcmath", "gd", "opcache", "redis")
+
+# packages.sury.org: the key comes as a package, which then keeps itself up to date from the repository
+SURY_KEYRING = "/usr/share/keyrings/debsuryorg-archive-keyring.gpg"
+SURY_KEYRING_DEB = "https://packages.sury.org/debsuryorg-archive-keyring.deb"
+SURY_SOURCES = "/etc/apt/sources.list.d/php.sources"
+SURY_ORIGIN = "deb.sury.org"
+PPA_ORIGIN = "LP-PPA-ondrej-php"
+PPA_SOURCES = "/etc/apt/sources.list.d/ondrej-*php*"
+UNATTENDED_SITES = "/etc/apt/apt.conf.d/51unattended-upgrades-sites"
 
 NODE_DIR = "/opt/node"
 NODE_DIST = "https://nodejs.org/dist"
@@ -116,6 +126,79 @@ opcache.max_accelerated_files = 32531
 """
 
 
+def sury_sources(codename: str) -> str:
+    return ("# Written by orbit php repository (docs/runtimes.md)\n"
+            "Types: deb\n"
+            "URIs: https://packages.sury.org/php/\n"
+            f"Suites: {codename}\n"
+            "Components: main\n"
+            f"Signed-By: {SURY_KEYRING}\n")
+
+
+def unattended_sites(text: str | None) -> str:
+    """The automatic updates' extra origins with PHP from packages.sury.org instead of the PPA; other lines stay."""
+    line = f'    "origin={SURY_ORIGIN}";\n'
+    if not text or "Origins-Pattern" not in text:
+        return "Unattended-Upgrade::Origins-Pattern {\n" + line + "};\n"
+    lines = [x for x in text.splitlines(True) if PPA_ORIGIN not in x]
+    if not any(f"origin={SURY_ORIGIN}" in x for x in lines):
+        at = next(i for i, x in enumerate(lines) if "Origins-Pattern" in x) + 1
+        lines.insert(at, line)
+    return "".join(lines)
+
+
+def _codename() -> str:
+    with open("/etc/os-release") as f:
+        for raw in f:
+            if raw.startswith("VERSION_CODENAME="):
+                return raw.split("=", 1)[1].strip().strip('"')
+    raise SrvError("VERSION_CODENAME missing from /etc/os-release", "orbit supports Ubuntu 24.04")
+
+
+def php_repository() -> list[str]:
+    """packages.sury.org with its key in place of the Launchpad PPA, and PHP in the automatic updates.
+    The changes made; empty if everything was already there."""
+    changes = []
+    if not os.path.isfile(SURY_KEYRING):
+        with tempfile.TemporaryDirectory() as tmp:
+            deb = os.path.join(tmp, "debsuryorg-archive-keyring.deb")
+            try:
+                with urllib.request.urlopen(SURY_KEYRING_DEB, timeout=60) as r, open(deb, "wb") as f:
+                    shutil.copyfileobj(r, f)
+            except (urllib.error.URLError, OSError) as e:
+                raise SrvError(f"download of {SURY_KEYRING_DEB} failed: {e}", "check the server's connection, then try again")
+            _run(["dpkg", "-i", deb], "installation of packages.sury.org's key")
+        changes.append(f"key {SURY_KEYRING}")
+    text = sury_sources(_codename())
+    if not os.path.isfile(SURY_SOURCES) or open(SURY_SOURCES).read() != text:
+        with open(SURY_SOURCES, "w") as f:
+            f.write(text)
+        changes.append(f"repository {SURY_SOURCES}")
+    for old in sorted(glob.glob(PPA_SOURCES)):
+        os.remove(old)
+        changes.append(f"removed the PPA {old}")
+    current = open(UNATTENDED_SITES).read() if os.path.isfile(UNATTENDED_SITES) else None
+    wanted = unattended_sites(current)
+    if wanted != current:
+        with open(UNATTENDED_SITES, "w") as f:
+            f.write(wanted)
+        changes.append(f"automatic updates from {SURY_ORIGIN} ({UNATTENDED_SITES})")
+    if changes:
+        _run(["apt-get", "update"], "apt-get update", _APT_ENV)
+    return changes
+
+
+def php_repository_problem() -> str | None:
+    """What is wrong with the PHP repository, for doctor; None if it is packages.sury.org, in the automatic updates."""
+    if glob.glob(PPA_SOURCES):
+        return "PHP still comes from the Launchpad PPA, which is being retired"
+    if not os.path.isfile(SURY_SOURCES) or not os.path.isfile(SURY_KEYRING):
+        return "packages.sury.org is not configured"
+    if not os.path.isfile(UNATTENDED_SITES) or f"origin={SURY_ORIGIN}" not in open(UNATTENDED_SITES).read():
+        return "PHP is not among the automatic updates"
+    return None
+
+
 def php_packages(version: str) -> list[str]:
     return [f"php{version}-{e}" for e in PHP_EXTENSIONS]
 
@@ -142,12 +225,11 @@ def php_install(version: str) -> bool:
     """Packages, generic pool without running processes, OPcache, ProtectProc. False if it was already there (and fixes it)."""
     _check("PHP", version, r"\d\.\d", "8.4")
     present = version in php_installed()
-    if not glob.glob("/etc/apt/sources.list.d/ondrej-*php*"):
-        _run(["add-apt-repository", "-y", "ppa:ondrej/php"], "add-apt-repository ppa:ondrej/php", _APT_ENV)
-    _run(["apt-get", "update"], "apt-get update", _APT_ENV)
+    if not php_repository():  # it runs apt-get update only when it changed something
+        _run(["apt-get", "update"], "apt-get update", _APT_ENV)
     policy = _run(["apt-cache", "policy", f"php{version}-fpm"], "apt-cache policy")
     if "Candidate:" not in policy or "Candidate: (none)" in policy:
-        raise SrvError(f"PHP {version} is not in Ondrej's repository", "orbit php list; versions from 5.6 up")
+        raise SrvError(f"PHP {version} is not in packages.sury.org", "orbit php list; versions from 5.6 up")
     _run(["apt-get", "-y", "install", *php_packages(version)], f"installation of PHP {version}", _APT_ENV)
 
     # like bootstrap.sh: the www pool stays (php-fpm does not start without a pool) but keeps no processes running
@@ -291,7 +373,6 @@ def node_install(major: str) -> tuple[str | None, str]:
 # The system Node from NodeSource (older bootstrap.sh): package, repository, key
 NODESOURCE_FILES = ("/etc/apt/sources.list.d/nodesource.list", "/etc/apt/sources.list.d/nodesource.sources",
                     "/etc/apt/keyrings/nodesource.gpg", "/usr/share/keyrings/nodesource.gpg")
-UNATTENDED_SITES = "/etc/apt/apt.conf.d/51unattended-upgrades-sites"
 _NODE_WORD = re.compile(r"(?<![\w/.${}-])(node|npm|npx)(?=\s|$)")
 
 

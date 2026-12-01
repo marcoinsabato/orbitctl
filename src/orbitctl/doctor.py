@@ -125,11 +125,13 @@ def server_checks() -> list[dict]:
                           f"orbit node update, orbit python update; {runtimes.LOG}" if failed else ""))
 
     periodic = _run(["apt-config", "dump", "APT::Periodic::Unattended-Upgrade"]).stdout
-    extra = os.path.isfile("/etc/apt/apt.conf.d/51unattended-upgrades-sites")
-    ok = '"1"' in periodic and extra
-    out.append(_check(S, "updates", OK if ok else WARN,
-                      "automatic, PHP too" if ok else "unattended-upgrades not fully configured",
-                      "" if ok else "run bootstrap.sh again"))
+    repo = runtimes.php_repository_problem() if php else None
+    if '"1"' not in periodic:
+        out.append(_check(S, "updates", WARN, "unattended-upgrades not fully configured", "run bootstrap.sh again"))
+    elif repo:
+        out.append(_check(S, "updates", WARN, repo, "orbit php repository"))
+    else:
+        out.append(_check(S, "updates", OK, "automatic, PHP too (packages.sury.org)", ""))
 
     if os.path.exists("/var/run/reboot-required"):
         out.append(_check(S, "reboot", WARN, "required by an update", "reboot when traffic is low"))

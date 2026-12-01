@@ -54,6 +54,7 @@ PHP, Node and Python versions, one per site in site.env (docs/runtimes.md):
   php list                      the installed versions and the sites using them
   php install <version>         one more version (8.3), with bootstrap.sh's packages
   php remove <version> --yes    removes it, if no site uses it; without --yes shows what it removes
+  php repository                PHP from packages.sury.org (in place of the old Launchpad PPA), in the automatic updates
   node list|install|remove      the same for Node (major version: 22), in /opt/node;
                                 remove system removes NodeSource's Node
   node update                   each Node to the latest patch (a cron does it, on Mondays)
@@ -241,7 +242,7 @@ def _parser() -> argparse.ArgumentParser:
 
     for name, example in (("php", "8.4"), ("node", "22"), ("python", "3.12")):
         rt = sub.add_parser(name, help=f"{name} versions").add_subparsers(
-            dest=f"{name}_command", metavar="<list|install|remove" + ("" if name == "php" else "|update") + ">")
+            dest=f"{name}_command", metavar="<list|install|remove" + ("|repository" if name == "php" else "|update") + ">")
         rt.add_parser("list").add_argument("--json", action="store_true")
         rt.add_parser("install").add_argument("version", metavar=example)
         s = rt.add_parser("remove")
@@ -249,6 +250,8 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--yes", action="store_true")
         if name != "php":
             rt.add_parser("update")
+        else:
+            rt.add_parser("repository")
 
     rd = sub.add_parser("redis", help="the sites' Redis").add_subparsers(dest="redis_command", metavar="<list|install>")
     rd.add_parser("list").add_argument("--json", action="store_true")
@@ -648,6 +651,13 @@ def _runtime(a) -> int:
             for v in data["versions"]:
                 envs = f"; environments: {', '.join(v['venvs'])}" if v["venvs"] else ""
                 print(f"Python {v['version']:<5} {v['patch']:<8} {_sites(v['sites'])}{envs}")
+        return 0
+
+    if cmd == "repository":
+        changes = runtimes.php_repository()
+        for c in changes:
+            print(f"  {c}")
+        print("PHP from packages.sury.org, updated by unattended-upgrades" +("" if changes else ": already so"))
         return 0
 
     if cmd == "install":

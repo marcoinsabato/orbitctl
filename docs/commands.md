@@ -60,6 +60,7 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit backup init\|run\|restore\|check` | restic backups: configuration, backup now, restore (`--yes`), integrity check ([backup.md](backup.md)) |
 | `orbit php\|node\|python install <version>` | one more version: PHP from apt, Node in `/opt/node`, Python with uv in `/opt/python` ([runtimes.md](runtimes.md)) |
 | `orbit php\|node\|python remove <version> [--yes]` | removes it if no site uses it; without `--yes` shows what it would remove |
+| `orbit php repository` | PHP from `packages.sury.org`, in the automatic updates, in place of the old Launchpad PPA ([runtimes.md](runtimes.md#the-php-repository)) |
 | `orbit node\|python update` | to the latest patch release (a cron does it every Monday) |
 | `orbit redis install` | the `redis-server` package, with the system Redis turned off: each site with `REDIS=on` gets its own ([redis.md](redis.md)) |
 | `orbit monitor init\|test\|run` | alerts with ntfy: configuration (in your terminal), test notification, one run now ([monitor.md](monitor.md)) |
