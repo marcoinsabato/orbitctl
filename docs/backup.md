@@ -17,6 +17,7 @@ One snapshot per site, tagged `site:<domain>`:
 | `.env` | a copy |
 | SQLite databases | a consistent copy made with SQLite's backup, not the file while the site is writing to it |
 | MySQL database | `mysqldump --single-transaction`, compressed |
+| PostgreSQL database | `pg_dump --no-owner --no-privileges`, compressed |
 | `storage/app` | the files uploaded by users |
 
 The code isn't in the backup: it is on GitHub, and `orbit site create` brings
@@ -69,7 +70,7 @@ Running it again with new keys replaces them.
 | `orbit backup check` | checks the repository's integrity |
 
 `restore` first backs up the site as it is now, so even a wrong restore can be
-undone. Then it puts the files back, loads the MySQL dump into the database,
+undone. Then it puts the files back, loads the MySQL or PostgreSQL dump into the database,
 and runs `orbit apply`. Files in `storage/app` created after the snapshot stay.
 
 ## Checks

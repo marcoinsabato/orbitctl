@@ -31,7 +31,7 @@ from textual.widgets import (Button, DataTable, Footer, Input, Label, OptionList
 from textual.widgets.option_list import Option
 
 from . import envfile, ui
-from .config import SrvError, list_domains, load_server, load_site
+from .config import DB_LABELS, SrvError, list_domains, load_server, load_site
 
 SERVER = "server"
 # the tree's nodes: (kind, key). The kinds with a table on the right, and the sites' keys
@@ -730,9 +730,10 @@ class OrbitApp(App):
             self.fill_grid(["", "site", "PHP", "certificate", "programs", "last apply"], self.sites_rows())
         elif kind == "databases":
             title = "▦ Databases"
-            rows = [("database", f"{len(self.databases)} MySQL" if self.databases is not None else "on its way…", None),
-                    table_hint, ("new", "+ creates the database of a site with DB=mysql in site.env", "dim")]
-            self.fill_grid(["database", "site", "user", "size", "tables"], self.database_rows())
+            rows = [("database", f"{len(self.databases)} MySQL and PostgreSQL" if self.databases is not None
+                     else "on its way…", None),
+                    table_hint, ("new", "+ creates the database of a site with DB=mysql or DB=pgsql in site.env", "dim")]
+            self.fill_grid(["database", "engine", "site", "user", "size", "tables"], self.database_rows())
         elif kind == "runtimes":
             title = "◇ Runtimes"
             rows = [("versions", "PHP, Node and Python on the server, and the sites using them", None), table_hint,
@@ -824,9 +825,10 @@ class OrbitApp(App):
 
     def database_rows(self) -> list[tuple[str, list]]:
         if self.databases is None:
-            return [("", [Text("on its way…", style=COLOR["dim"]), "", "", "", ""])]
-        return [(db["name"], [Text(db["name"], style="bold"), db.get("site") or "-", db.get("user") or "-",
-                              ui.human_size(db["size"]), str(db["tables"])]) for db in self.databases]
+            return [("", [Text("on its way…", style=COLOR["dim"]), "", "", "", "", ""])]
+        return [(db["name"], [Text(db["name"], style="bold"), DB_LABELS.get(db.get("engine"), "-"), db.get("site") or "-",
+                              db.get("user") or "-", ui.human_size(db["size"]), str(db["tables"])])
+                for db in self.databases]
 
     def runtime_rows(self) -> list[tuple[str, list]]:
         rows = []
@@ -1534,7 +1536,7 @@ class OrbitApp(App):
             self.notify(f"{name} does not belong to a site in sites/: use the CLI", severity="warning")
             return
         d = db["site"]
-        options = ["dump to a local file", "new password (also in the site's .env)", "mysql console, in the terminal",
+        options = ["dump to a local file", "new password (also in the site's .env)", "console (mysql or psql), in the terminal",
                    "import a dump (replaces the data)", "delete database and user"]
         i = await self.ask(Pick(f"database {name} · {d}", options))
         if i == 0:
@@ -1776,16 +1778,17 @@ class OrbitApp(App):
             candidates = []
             for d in self.domains:
                 try:
-                    if load_site(d).db == "mysql" and d not in existing:
+                    if load_site(d).db and d not in existing:
                         candidates.append(d)
                 except SrvError:
                     pass
             if not candidates:
-                self.notify("no site without a database: first DB=mysql in sites/<site>/site.env and commit",
+                self.notify("no site without a database: first DB=mysql or DB=pgsql in sites/<site>/site.env and commit",
                             severity="warning", timeout=8)
                 return
             i = await self.ask(Pick("new database for", candidates))
-            if i is not None and await self.ask(Confirm(f"Create the MySQL database and user of {candidates[i]}?")):
+            if i is not None and await self.ask(Confirm(
+                    f"Create the {load_site(candidates[i]).db_label} database and user of {candidates[i]}?")):
                 await self.stream(["db", "create", candidates[i]])
                 self.load_databases()
         elif kind == "runtimes":
@@ -1824,11 +1827,11 @@ class OrbitApp(App):
                 return None
             answers["php"] = php.strip()
         if kind != "static":
-            options = ["SQLite", "MySQL"] if kind == "laravel" else ["none", "MySQL"]
+            options = ["SQLite" if kind == "laravel" else "none", "MySQL", "PostgreSQL"]
             i = await self.ask(Pick("database", options))
             if i is None:
                 return None
-            answers["mysql"] = i == 1
+            answers["db"] = ("", "mysql", "pgsql")[i]
         if kind != "nextjs":
             options = ["nothing: the assets are in the repository", "npm ci and npm run build"]
             if kind == "laravel":

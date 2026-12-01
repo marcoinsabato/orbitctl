@@ -151,16 +151,16 @@ def new(domain: str, from_old: bool = False, user: str | None = None, php: str |
         ssr_block = old.program_conf("ssr", "/home/${SITE_USER}/bin/node /home/${SITE_USER}/${DOMAIN}/bootstrap/ssr/app.js")
         supervisor = ssr_block + ("\n" + supervisor if supervisor else "")
 
-    if db not in (None, "mysql"):
-        raise SrvError(f"invalid --db {db}", "--db mysql, or nothing for SQLite")
+    if db not in (None, "mysql", "pgsql"):
+        raise SrvError(f"invalid --db {db}", "--db mysql or --db pgsql, or nothing for SQLite")
     # the parts of deploy.sh: all for Laravel, only npm for php and static (templates/types/<type>/deploy.sh)
     enabled = {name for name, on in (("npm", npm or ssr), ("build", npm and not ssr), ("ssr", ssr),
-                                    ("sqlite", kind == "laravel" and db != "mysql" and (sqlite or not info)),
+                                    ("sqlite", kind == "laravel" and not db and (sqlite or not info)),
                                     ("queue", queue), ("storage", storage_link)) if on}
     node = kind == "nextjs" or npm or ssr or "/bin/node " in (supervisor or "") + (cron or "")
     site_env = blocks(read(template_path("site/site.env")), {"php"} if values["PHP"] else set())
     files = {
-        "site.env": render(site_env, values) + ("DB=mysql\n" if db == "mysql" else "")
+        "site.env": render(site_env, values) + (f"DB={db}\n" if db else "")
                     + (f"NODE={DEFAULT_NODE}\n" if node else "")
                     + (f"WEBROOT={webroot.strip('/')}\n" if webroot else "")
                     + (f"# the local port of next start, one per site\nPORT={port}\n" if kind == "nextjs" else "")

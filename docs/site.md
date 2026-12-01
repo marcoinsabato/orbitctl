@@ -26,7 +26,7 @@ orbit cert example.com
 ```bash
 orbit site new <domain> [--type laravel|php|static|nextjs] [--from-old] [--user U] [--php 8.4]
                         [--repo git@github.com:...] [--branch main] [--aliases "www.<domain>"]
-                        [--npm] [--ssr] [--cert-email ...] [--db mysql] [--storage-link]
+                        [--npm] [--ssr] [--cert-email ...] [--db mysql|pgsql] [--storage-link]
                         [--webroot dist] [--port 3000]
 ```
 
@@ -41,9 +41,9 @@ apply to the type are an error:
 | Type | Extra options | What it writes in `site.env` |
 |---|---|---|
 | `laravel` | all of the above, except `--webroot` and `--port` | `TYPE=laravel`, `PHP` |
-| `php` | `--php`, `--db mysql`, `--npm`, `--webroot` | `TYPE=php`, `PHP`, `WEBROOT` if given |
+| `php` | `--php`, `--db`, `--npm`, `--webroot` | `TYPE=php`, `PHP`, `WEBROOT` if given |
 | `static` | `--npm`, `--webroot` | `TYPE=static`, no `PHP`; with `--npm` also `NODE` |
-| `nextjs` | `--db mysql`, `--port` | `TYPE=nextjs`, `NODE=22`, `PORT` (the first free one from 3000) |
+| `nextjs` | `--db`, `--port` | `TYPE=nextjs`, `NODE=22`, `PORT` (the first free one from 3000) |
 
 ```bash
 orbit site new example.com --type static --npm --webroot dist --repo git@github.com:you/example.git
@@ -72,7 +72,7 @@ only `npm` (`npm ci` and `npm run build`, with `--npm`). For `laravel`:
 | `npm` (`npm ci`) | `--npm` or `--ssr` |
 | `build` (`npm run build`) | `--npm` without `--ssr` |
 | `ssr` (`npm run build:ssr`, `inertia:stop-ssr`) | `--ssr`, or if the old site has SSR |
-| `sqlite` (`touch database/database.sqlite`) | the site uses SQLite, or neither `--from-old` nor `--db mysql` |
+| `sqlite` (`touch database/database.sqlite`) | the site uses SQLite, or neither `--from-old` nor `--db` |
 | `queue` (`queue:restart`) | there are queue workers |
 | `storage` (`artisan storage:link`) | `--storage-link`, or if `public/storage` is a link on the old site |
 
@@ -96,7 +96,7 @@ Like `apply`, it refuses uncommitted changes. Then:
    the title `srv <ip> <user>`;
 3. on the server, it clones `REPO` (branch `BRANCH`) into
    `/home/<SITE_USER>/<DOMAIN>` and runs `apply`;
-4. with `DB=mysql`, it creates the database and the user (`orbit db create`,
+4. with `DB=mysql` or `DB=pgsql`, it creates the database and the user (`orbit db create`,
    [db.md](db.md)).
 
 You can run it again: the user, key, deploy key and clone that already exist
@@ -129,7 +129,7 @@ It removes everything `apply` wrote outside the home:
 - the deploy script and the deploy keys, so GitHub Actions can't get in any
   more;
 - the Let's Encrypt certificate (`certbot delete`);
-- with `--purge` and `DB=mysql`, also the MySQL database and user, after a
+- with `--purge` and `DB`, also the site's database and user, after a
   dump in `/root/backups/`.
 
 Like `apply`, after removing the files it runs `nginx -t` and `php-fpm -t`. If a

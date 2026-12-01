@@ -4,9 +4,8 @@ orbit can install PostgreSQL on the server, next to or instead of MySQL. It
 listens only on localhost: the sites connect from the server itself, and it
 isn't visible from outside.
 
-orbit installs and checks PostgreSQL. It doesn't create databases and users
-for each site yet, as `orbit db` does for MySQL: create them by hand (see
-[below](#a-database-for-a-site)).
+Sites with `DB=pgsql` in `site.env` get a database and a role of their own,
+with the same `orbit db` commands as MySQL ([db.md](db.md)).
 
 ## Installing, once per server
 
@@ -48,36 +47,36 @@ Ubuntu's defaults stay as they are (`pg_hba.conf`):
 
 ## A database for a site
 
-As root on the server, with the site's user (`SITE_USER`) as the name:
+In `sites/<domain>/site.env`:
 
-```bash
-runuser -u postgres -- createuser --pwprompt <user>
-runuser -u postgres -- createdb --owner <user> <user>
+```
+DB=pgsql
+DB_NAME=example     # optional, default: the site's user with _ instead of -
 ```
 
-Then the site's `.env`, through `orbit env set` so the password never lands in
-a file you commit:
+Commit, then:
 
 ```bash
-echo pgsql     | orbit env set <domain> DB_CONNECTION
-echo 127.0.0.1 | orbit env set <domain> DB_HOST
-echo 5432      | orbit env set <domain> DB_PORT
-echo <user>    | orbit env set <domain> DB_DATABASE
-echo <user>    | orbit env set <domain> DB_USERNAME
-orbit env set <domain> DB_PASSWORD      # asked without echo
+orbit db create <domain>              # role, database, credentials in the .env
 orbit artisan <domain> -- optimize
+orbit artisan <domain> -- migrate
 ```
 
-The nightly backup ([backup.md](backup.md)) doesn't dump PostgreSQL databases
-yet.
+The site's PHP needs the `pgsql` extension: `orbit php install <version>`
+adds it on a server prepared before it was among the packages. Credentials,
+dumps, imports and isolation between sites are in [db.md](db.md). The nightly
+backup ([backup.md](backup.md)) includes the dump.
 
 ## Commands and checks
 
 | Command | What it does |
 |---|---|
 | `orbit postgres list [--json]` | version, state, and the databases: size and owner |
+| `orbit db create\|dump\|import\|shell\|password\|drop <site>` | a site's database, as for MySQL ([db.md](db.md)) |
 | `orbit postgres install` | the package with orbit's settings |
 | `orbit service restart\|reload postgresql@16-main` | restarts or reloads the cluster (`orbit service list` shows its name) |
 | `orbit service logs postgresql@16-main` | its journal: starts and stops. The server's own log is `/var/log/postgresql/postgresql-16-main.log` |
 
 `orbit doctor` checks that PostgreSQL answers and listens only on localhost.
+For each site with `DB=pgsql`: the PHP extension, the database, and the
+credentials in the `.env`.

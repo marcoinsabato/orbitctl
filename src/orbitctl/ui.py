@@ -158,15 +158,15 @@ SITE_TYPES = (("laravel", "Laravel: PHP-FPM, composer, migrate, workers and SSR 
 FRONTENDS = ("", "npm", "ssr")
 
 
-def site_new_args(domain: str, kind: str, repo: str, branch: str = "", php: str = "", mysql: bool = False,
+def site_new_args(domain: str, kind: str, repo: str, branch: str = "", php: str = "", db: str = "",
                   frontend: str = "", webroot: str = "", port: str = "") -> list[str]:
     """The orbit site new arguments from the guided setup's answers; empty ones keep the defaults."""
     args = ["site", "new", domain, "--type", kind, "--repo", repo]
     for flag, value in (("--branch", branch), ("--php", php), ("--webroot", webroot), ("--port", port)):
         if value:
             args += [flag, value]
-    if mysql:
-        args += ["--db", "mysql"]
+    if db:  # mysql or pgsql; empty for SQLite or none
+        args += ["--db", db]
     if frontend in ("npm", "ssr"):
         args.append(f"--{frontend}")
     return args

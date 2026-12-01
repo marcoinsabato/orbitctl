@@ -150,7 +150,7 @@ Alternatively, `orbit env pull example.com` downloads the file as
 with `orbit env push example.com --rm`.
 
 To create the database and write its credentials into the `.env`, run
-`orbit db create example.com` (with `DB=mysql` in `site.env`). A Laravel site
+`orbit db create example.com` (with `DB=mysql` or `DB=pgsql` in `site.env`). A Laravel site
 without it uses SQLite.
 
 Then deploy:

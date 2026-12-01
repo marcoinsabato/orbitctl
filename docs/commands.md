@@ -17,7 +17,7 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit logs <site>` | the list of the site's logs, with their paths |
 | `orbit logs <site> <kind> [-n 100] [-f]` | the last lines of a log; `-f` follows it. Kinds: `nginx`, `laravel`, and the supervisor programs (`queue`, `ssr`, `next`, `redis`...) |
 | `orbit env keys <site> [--json]` | the names of the `.env` variables, **without values** |
-| `orbit db list [--json]` | the MySQL databases: size, tables, site ([db.md](db.md)) |
+| `orbit db list [--json]` | the MySQL and PostgreSQL databases: engine, size, tables, site ([db.md](db.md)) |
 | `orbit backup list <site> [--json]` | the site's backup snapshots ([backup.md](backup.md)) |
 | `orbit backup status [--json]` | repository, schedule and retention, without keys or passwords |
 | `orbit php\|node\|python list [--json]` | installed versions and the sites using them ([runtimes.md](runtimes.md)) |
@@ -54,10 +54,10 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit site create <site>` | user, key, deploy key on GitHub (with `gh`), clone, `apply` |
 | `orbit site migrate <site> [--overwrite] [--down]` | `.env`, databases and `storage/app` from the old server |
 | `orbit site remove <site> [--purge] --yes` | removes the site from the server; without `--yes` it shows what it would remove |
-| `orbit db create\|password\|drop <site>` | the site's MySQL database and user; `password` and `drop` need `--yes` ([db.md](db.md)) |
+| `orbit db create\|password\|drop <site>` | the site's database (MySQL or PostgreSQL, from `DB`) and user; `password` and `drop` need `--yes` ([db.md](db.md)) |
 | `orbit db dump <site> -o <file>` | a compressed dump into a local file |
 | `orbit db import <site> <file> --yes` | replaces the data with a dump, after a backup |
-| `orbit db shell <site>` | the `mysql` client with the site's user |
+| `orbit db shell <site>` | the `mysql` or `psql` client with the site's user |
 | `orbit backup init\|run\|restore\|check` | restic backups: configuration, backup now, restore (`--yes`), integrity check ([backup.md](backup.md)) |
 | `orbit php\|node\|python install <version>` | one more version: PHP from apt, Node in `/opt/node`, Python with uv in `/opt/python` ([runtimes.md](runtimes.md)) |
 | `orbit php\|node\|python remove <version> [--yes]` | removes it if no site uses it; without `--yes` shows what it would remove |
@@ -95,7 +95,7 @@ Checks without changing anything:
 |---|---|
 | server | services running, `nginx -t` and `php-fpm -t`, fail2ban's `sshd` jail, ufw with 22/80/443, ssh with keys only, `ProtectProc`, automatic updates, reboot required, disk, memory, swap, timezone (`TIMEZONE` in `server.env`, if set), certbot's timer and last renewal, backups configured, monitor running, PHP, Node and Python versions no site uses, failed Node and Python updates, MySQL only on 127.0.0.1 (if installed), PostgreSQL only on localhost (if installed), `orbit` installed |
 | server | orphan configuration: nginx files, pools, supervisor, cron or deploy files, and users of the `sites` group, belonging to sites no longer in `sites/` |
-| each site | user created, configuration equal to the committed one (empty `plan`), certificate and expiry, supervisor programs running, ssh keys read from root's file, HTTPS response (on the server itself, without DNS), `.env` present, with `DB=mysql` the database present and the `.env` credentials working, last backup successful and less than 30 hours old, the security audit |
+| each site | user created, configuration equal to the committed one (empty `plan`), certificate and expiry, supervisor programs running, ssh keys read from root's file, HTTPS response (on the server itself, without DNS), `.env` present, with `DB=mysql` or `DB=pgsql` the database present and the `.env` credentials working (and PHP's `pgsql` extension), last backup successful and less than 30 hours old, the security audit |
 
 An **error** means something doesn't work now: a stopped service, a site
 answering 500, a certificate that expires in less than 7 days. A **warning** is

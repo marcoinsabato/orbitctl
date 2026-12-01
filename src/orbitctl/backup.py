@@ -1,7 +1,7 @@
 """Site backups with restic on S3 storage (for example DigitalOcean Spaces). Runs on the server, as root.
 
-For each site a snapshot tagged site:<domain>: .env, database (MySQL dump or consistent
-SQLite copy) and storage/app. Not the code: that is on GitHub. Credentials and the restic
+For each site a snapshot tagged site:<domain>: .env, database (MySQL or PostgreSQL dump, or
+consistent SQLite copy) and storage/app. Not the code: that is on GitHub. Credentials and the restic
 repository password live in /etc/srv/backup.env (root, 600) and never pass through the terminal."""
 from __future__ import annotations
 
@@ -107,10 +107,11 @@ def _stage(site: Site, staging: str) -> list[str]:
         src.close()
         dst.close()
         got.append(os.path.basename(path))
-    if site.db == "mysql":
-        with open(f"{staging}/mysql.sql.gz", "wb") as f:
+    if site.db:
+        name = f"{site.db}.sql.gz"  # mysql.sql.gz or pgsql.sql.gz
+        with open(f"{staging}/{name}", "wb") as f:
             db.dump(site, f)
-        got.append("mysql.sql.gz")
+        got.append(name)
     return got
 
 
@@ -197,10 +198,13 @@ def restore(site: Site, snapshot: str) -> dict:
         done = []
         for name in sorted(os.listdir(staged)) if os.path.isdir(staged) else []:
             src = f"{staged}/{name}"
-            if name == "mysql.sql.gz":
+            if name in ("mysql.sql.gz", "pgsql.sql.gz"):
+                if name != f"{site.db}.sql.gz":
+                    raise SrvError(f"the snapshot has {name}, but {site.domain} has DB={site.db or 'sqlite'}",
+                                   f"DB= in sites/{site.domain}/site.env as it was at the snapshot, then restore again")
                 with open(src, "rb") as f:
                     db.load(site, f)
-                done.append(f"MySQL {site.db_name}")
+                done.append(f"{site.db_label} {site.db_name}")
                 continue
             dest = f"{site.app}/.env" if name == ".env" else f"{site.app}/database/{name}"
             shutil.copy2(src, dest)

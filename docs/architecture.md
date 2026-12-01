@@ -124,10 +124,10 @@ src/orbitctl/
   monitor.py            doctor every 5 minutes, alerts with ntfy
   audit.py              the sites' security checks: OSV, Laravel configuration, exposed files
   security.py           firewall, fail2ban, ssh, logins, updates
-  db.py                 the sites' MySQL: databases, users, dumps, imports
+  db.py                 the sites' databases: MySQL here, PostgreSQL handed to postgres.py
   backup.py             restic: init, run, list, restore, check
   redis.py              one Redis per site
-  postgres.py           PostgreSQL: install, settings, databases
+  postgres.py           PostgreSQL: install, settings, the sites' databases (DB=pgsql)
   runtimes.py           PHP (apt), Node (/opt/node) and Python (uv, /opt/python) versions
   opcache.py            OPcache status, read through PHP-FPM over FastCGI
   services.py, crons.py the server's services and crons
@@ -151,7 +151,7 @@ launchers `orbit` and `srv`.
 | `/root/server/` | the shipped project and package |
 | `/etc/srv-server` | marks the machine as an orbit server: commands run locally |
 | `/usr/local/bin/orbit` | the launcher, for root's shell and orbit's crons |
-| `/etc/srv/` | secrets that never leave the server: backup keys, ntfy topic, MySQL credentials, Redis configurations |
+| `/etc/srv/` | secrets that never leave the server: backup keys, ntfy topic, MySQL and PostgreSQL credentials, Redis configurations |
 | `/var/lib/srv/` | state: applied commits, monitor state, audit results |
 | `/opt/deploy/<user>.sh` | each site's deploy script, owned by root |
 | `/etc/ssh/authorized_keys/<user>` | each site's deploy keys, owned by root |

@@ -76,6 +76,8 @@ TYPES = ("laravel", "php", "static", "nextjs")
 TYPE_NAMES = {"laravel": "Laravel", "php": "PHP", "static": "static", "nextjs": "Next.js"}
 # the types with PHP-FPM: a pool for the site, PHP required
 PHP_TYPES = ("laravel", "php")
+# the databases orbit db manages: DB= in site.env
+DB_LABELS = {"mysql": "MySQL", "pgsql": "PostgreSQL"}
 
 
 @dataclass
@@ -121,6 +123,11 @@ class Site:
     @property
     def app(self) -> str:
         return f"{self.home}/{self.domain}"
+
+    @property
+    def db_label(self) -> str:
+        """MySQL, PostgreSQL, or empty for SQLite."""
+        return DB_LABELS.get(self.db, "")
 
     @property
     def redis_socket(self) -> str:
@@ -206,10 +213,10 @@ def load_site(domain: str) -> Site:
         raise SrvError(f"sites/{domain}/site.env: invalid WEBROOT={webroot}",
                        "a path relative to the site folder, for example WEBROOT=dist")
     db = env.get("DB", "")
-    if db not in ("", "sqlite", "mysql"):
-        raise SrvError(f"sites/{domain}/site.env: invalid DB={db}", "DB=mysql, or nothing for SQLite")
+    if db not in ("", "sqlite", *DB_LABELS):
+        raise SrvError(f"sites/{domain}/site.env: invalid DB={db}", "DB=mysql or DB=pgsql, or nothing for SQLite")
     db_name = env.get("DB_NAME") or env["SITE_USER"].replace("-", "_")
-    if db == "mysql" and not re.fullmatch(r"[a-z0-9_]{1,32}", db_name):
+    if db in DB_LABELS and not re.fullmatch(r"[a-z0-9_]{1,32}", db_name):
         raise SrvError(f"sites/{domain}/site.env: invalid DB_NAME={db_name}", "lowercase letters, digits and _, at most 32")
     node, python = env.get("NODE", ""), env.get("PYTHON", "")
     if node and not re.fullmatch(r"\d{2}", node):
@@ -252,8 +259,8 @@ def load_site(domain: str) -> Site:
         cert_email=env["CERT_EMAIL"],
         upload_max=env.get("UPLOAD_MAX") or "64M",
         dir=site_dir,
-        db="mysql" if db == "mysql" else "",
-        db_name=db_name if db == "mysql" else "",
+        db=db if db in DB_LABELS else "",
+        db_name=db_name if db in DB_LABELS else "",
         workers=workers == "on",
         node=node,
         python=python,

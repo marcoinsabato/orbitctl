@@ -184,6 +184,8 @@ def server_checks() -> list[dict]:
 
     from . import postgres
 
+    if not postgres.installed() and any(load_site(d).db == "pgsql" for d in list_domains()):
+        out.append(_check(S, "postgres", FAIL, "not installed, and a site has DB=pgsql", "orbit postgres install"))
     if postgres.installed():
         try:
             listen = postgres.query("show listen_addresses")[0][0]
@@ -344,17 +346,22 @@ def site_checks(domain: str, programs: list[dict]) -> list[dict]:
     has_env = os.path.isfile(f"{site.app}/.env")
     if site.type == "laravel" and not has_env:
         out.append(_check(domain, ".env", FAIL, "missing", f"orbit site migrate {domain}, or orbit env set"))
-    elif has_env and site.db == "mysql":
-        from . import db
+    elif has_env and site.db:
+        from . import db, postgres
 
-        if not db.installed():
-            out.append(_check(domain, "database", FAIL, "MySQL is not there", "MYSQL=1 ./bootstrap.sh"))
-        elif not any(r["name"] == site.db_name for r in db.databases()):
+        pg = site.db == "pgsql"
+        if pg and site.uses_php and not os.path.isfile(f"/etc/php/{site.php}/mods-available/pgsql.ini"):
+            out.append(_check(domain, "database", FAIL, f"PHP {site.php}'s pgsql extension is missing",
+                              f"orbit php install {site.php}"))
+        elif not (postgres.installed() and postgres.active() if pg else db.installed()):
+            out.append(_check(domain, "database", FAIL, f"{site.db_label} is not there or is stopped",
+                              "orbit postgres install" if pg else "MYSQL=1 ./bootstrap.sh"))
+        elif not any(r["name"] == site.db_name and r["engine"] == site.db for r in db.databases()):
             out.append(_check(domain, "database", FAIL, f"{site.db_name} does not exist", f"orbit db create {domain}"))
         else:
             problem = db.check_env(site)
             out.append(_check(domain, "database", FAIL if problem else OK,
-                              problem or f"{site.db_name}, {db.tables(site)} tables; .env credentials valid",
+                              problem or f"{site.db_label} {site.db_name}, {db.tables(site)} tables; .env credentials valid",
                               f"orbit db create {domain} puts the credentials back in the .env" if problem else ""))
 
     if site.redis:

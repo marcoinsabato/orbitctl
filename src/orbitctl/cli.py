@@ -25,7 +25,7 @@ commands that read:
   plan <site>|--all       what apply would change, without touching anything
   logs <site> [type]      without a type: the list of the site's logs
   env keys <site>         the names of the .env variables, without values
-  db list                 the MySQL databases: size, tables, site
+  db list                 the MySQL and PostgreSQL databases: size, tables, site
   old sites               the sites on the old server (Ploi): user, PHP, DB, workers, crons
   old show <site>         the same for one site, in detail
 
@@ -92,12 +92,12 @@ alerts on your phone with ntfy, from the server's cron every 5 minutes (docs/mon
   monitor test                  sends a test notification
   monitor run                   one run now: doctor's checks and the alerts
 
-MySQL databases of the sites with DB=mysql (docs/db.md):
+databases of the sites with DB=mysql or DB=pgsql (docs/db.md):
   db create <site>              database and user; the credentials go into the .env
   db dump <site> -o <file>      compressed dump into a local file
   db import <site> <file> --yes replaces the data with a dump (.sql or .sql.gz)
-  db shell <site>               mysql client with the site's user
-  db password <site> --yes      new password, in MySQL and in the .env
+  db shell <site>               mysql or psql client with the site's user
+  db password <site> --yes      new password, in the database and in the .env
   db drop <site> --yes          backup, then database and user removed
 
 the sites' DNS through the provider's API (DNS_PROVIDER in server.env: ovh), from your computer (docs/dns.md):
@@ -210,7 +210,7 @@ def _parser() -> argparse.ArgumentParser:
             s.add_argument("--id", dest="record_id")
         s.add_argument("--yes", action="store_true")
 
-    dbp = sub.add_parser("db", help="the sites' MySQL databases").add_subparsers(
+    dbp = sub.add_parser("db", help="the sites' databases (MySQL, PostgreSQL)").add_subparsers(
         dest="db_command", metavar="<list|create|dump|import|shell|password|drop>")
     s = dbp.add_parser("list")
     s.add_argument("--json", action="store_true")
@@ -325,7 +325,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--ssr", action="store_true")
     s.add_argument("--storage-link", action="store_true", dest="storage_link")
     s.add_argument("--cert-email", dest="cert_email")
-    s.add_argument("--db", choices=["mysql"])
+    s.add_argument("--db", choices=["mysql", "pgsql"])
     s = site.add_parser("create")
     s.add_argument("site")
     s.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)
@@ -774,7 +774,7 @@ def _apply(site) -> None:
 
 
 def _db_created(site, done: dict) -> None:
-    print(f"{site.domain}: database {site.db_name} {'created' if done['database'] else 'already there'}, "
+    print(f"{site.domain}: {site.db_label} database {site.db_name} {'created' if done['database'] else 'already there'}, "
           f"user {site.user} {'created' if done['user'] else 'already there'}")
     if done["env"]:
         print(f"  credentials in the .env (DB_*).{site.env_hint()}")
@@ -1190,16 +1190,20 @@ def _local(a) -> int:
     if a.command == "db" and a.db_command == "list":
         from . import db
 
+        from . import postgres
+
         rows = db.databases()
         if a.json:
             _print_json(rows)
-        elif not db.installed():
-            print("MySQL is not installed (MYSQL=1 ./bootstrap.sh)")
+        elif not db.installed() and not postgres.installed():
+            print("neither MySQL nor PostgreSQL is installed (MYSQL=1 ./bootstrap.sh, or orbit postgres install)")
         elif not rows:
             print("no databases")
         else:
+            labels = {"mysql": "MySQL", "pgsql": "PostgreSQL"}
             for r in rows:
-                print(f"{r['name']:<28} {_size(r['size']):>7}  {r['tables']:>3} tables  {r['site'] or 'no site'}")
+                print(f"{r['name']:<28} {labels[r['engine']]:<10} {_size(r['size']):>7}  {r['tables']:>3} tables  "
+                      f"{r['site'] or 'no site'}")
         return 0
 
     site = load_site(a.site)
@@ -1243,7 +1247,7 @@ def _local(a) -> int:
         if ops.site_clone(site, state["pubkey"]):
             print(f"cloned {site.repo} ({site.branch}) into {site.app}")
         _apply(site)
-        if site.db == "mysql":
+        if site.db:
             from . import db
 
             _db_created(site, db.create(site))

@@ -618,17 +618,33 @@ class SiteNew(unittest.TestCase):
         env = db.env_values(site, "secret")
         self.assertEqual((env["DB_DATABASE"], env["DB_USERNAME"], env["DB_HOST"]), ("test_srv", "test-srv", "127.0.0.1"))
 
+    def test_db_pgsql(self):
+        sitecmd.new(self.DOMAIN, repo="git@github.com:example/test.git", db="pgsql")
+        site = load_site(self.DOMAIN)
+        self.assertEqual((site.db, site.db_name, site.db_label), ("pgsql", "test_srv", "PostgreSQL"))
+        self.assertNotIn("database.sqlite", site_files(site)["deploy"])
+        self.assertIs(db._pg(site), postgres)
+        env = postgres.env_values(site, "secret")
+        self.assertEqual((env["DB_CONNECTION"], env["DB_PORT"], env["DB_DATABASE"], env["DB_USERNAME"]),
+                         ("pgsql", "5432", "test_srv", "test-srv"))
+        self.assertEqual(postgres.pgpass_line(site, "pw"), "127.0.0.1:5432:test_srv:test-srv:pw\n")
+        self.assertEqual(postgres.ident("test-srv"), '"test-srv"')
+        self.assertEqual(postgres.ident('a"b'), '"a""b"')
+        with self.assertRaises(SrvError):
+            sitecmd.new("other.test", repo="git@github.com:example/test.git", db="postgres")
+
     def test_db_config(self):
         path = os.path.join(PROJECT, "sites", self.DOMAIN)
         os.makedirs(path)
         base = "DOMAIN=test-srv.test\nSITE_USER=test-srv\nPHP=8.4\nREPO=git@github.com:m/p.git\nBRANCH=main\nCERT_EMAIL=a@b.test\n"
         for extra, expected in (("", ("", "")), ("DB=mysql\n", ("mysql", "test_srv")),
-                                ("DB=mysql\nDB_NAME=vecchio_nome\n", ("mysql", "vecchio_nome"))):
+                                ("DB=mysql\nDB_NAME=vecchio_nome\n", ("mysql", "vecchio_nome")),
+                                ("DB=pgsql\n", ("pgsql", "test_srv"))):
             with open(f"{path}/site.env", "w") as f:
                 f.write(base + extra)
             site = load_site(self.DOMAIN)
             self.assertEqual((site.db, site.db_name), expected)
-        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=with-dash\n"):
+        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=with-dash\n", "DB=pgsql\nDB_NAME=Upper\n"):
             with open(f"{path}/site.env", "w") as f:
                 f.write(base + bad)
             with self.assertRaises(SrvError):
@@ -1347,7 +1363,7 @@ class SiteWizard(unittest.TestCase):
     def test_site_new_args(self):
         self.assertEqual(ui.site_new_args("a.test", "laravel", "git@github.com:m/p.git"),
                          ["site", "new", "a.test", "--type", "laravel", "--repo", "git@github.com:m/p.git"])
-        self.assertEqual(ui.site_new_args("a.test", "laravel", "r", branch="dev", php="8.3", mysql=True, frontend="ssr"),
+        self.assertEqual(ui.site_new_args("a.test", "laravel", "r", branch="dev", php="8.3", db="mysql", frontend="ssr"),
                          ["site", "new", "a.test", "--type", "laravel", "--repo", "r", "--branch", "dev", "--php", "8.3",
                           "--db", "mysql", "--ssr"])
         self.assertEqual(ui.site_new_args("a.test", "nextjs", "r", port="3005")[-2:], ["--port", "3005"])

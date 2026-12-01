@@ -422,7 +422,7 @@ def receive_check(site: Site, overwrite: bool) -> None:
 
     if not os.path.isdir(f"{site.app}/.git"):
         raise SrvError(f"{site.domain} is not created on the server yet", f"orbit site create {site.domain}")
-    if site.db == "mysql" and not any(row["name"] == site.db_name for row in db.databases()):
+    if site.db and not any(row["name"] == site.db_name and row["engine"] == site.db for row in db.databases()):
         raise SrvError(f"database {site.db_name} is not on the server", f"orbit db create {site.domain}")
     if overwrite:
         return
@@ -430,8 +430,8 @@ def receive_check(site: Site, overwrite: bool) -> None:
     present = [p for p in [f"{site.app}/.env"] + sorted(glob.glob(f"{site.app}/database/*.sqlite"))
                + [f"{site.app}/{p}" for p in site.migrate_paths]
                if os.path.isfile(p) and os.path.getsize(p) > 0]
-    if site.db == "mysql" and db.tables(site):
-        present.append(f"MySQL database {site.db_name} ({db.tables(site)} tables)")
+    if site.db and db.tables(site):
+        present.append(f"{site.db_label} database {site.db_name} ({db.tables(site)} tables)")
     if present:
         raise SrvError("the server already has data for the site:\n  " + "\n  ".join(present),
                        "--overwrite to replace them with the old server's")
@@ -485,7 +485,7 @@ def receive(site: Site, overwrite: bool, old_home: str | None) -> dict:
             else:
                 done["storage_files"] += 1
                 done["storage_bytes"] += member.size
-    if site.db == "mysql":
+    if site.db:
         # the old server's .env has the old database's credentials
         done["db_env"] = db.sync_env(site)
     if done["env"] and old_home:
@@ -517,8 +517,8 @@ def remove_preview(site: Site, purge: bool) -> list[str]:
         out.append(f"Let's Encrypt certificate {site.domain}")
     if purge and _user_exists(site.user):
         out.append(f"user {site.user} and {site.home}, after a backup in {BACKUPS}/")
-    if purge and site.db == "mysql":
-        out.append(f"MySQL database {site.db_name} and its user, after a dump in {BACKUPS}/")
+    if purge and site.db:
+        out.append(f"{site.db_label} database {site.db_name} and its user, after a dump in {BACKUPS}/")
     return out
 
 
@@ -528,7 +528,7 @@ def site_remove(site: Site, purge: bool) -> dict:
     if os.path.isdir(f"/etc/letsencrypt/live/{site.domain}"):
         _run(["certbot", "delete", "--cert-name", site.domain, "--non-interactive"], "certbot delete")
         done["cert"] = True
-    if purge and site.db == "mysql":
+    if purge and site.db:
         from . import db
 
         done["db_backup"] = db.drop(site)

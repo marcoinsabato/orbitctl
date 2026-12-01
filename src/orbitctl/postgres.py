@@ -2,15 +2,23 @@
 
 The postgresql package (PostgreSQL 16 on Ubuntu 24.04) with orbit's settings in the cluster's conf.d
 (templates/postgres.conf). The OS user postgres logs in with peer authentication, without a password:
-orbit runs psql as that user. docs/postgres.md."""
+orbit runs psql as that user. docs/postgres.md.
+
+The sites with DB=pgsql get a database and a role of their own, like MySQL (db.py calls these functions):
+the database belongs to the site's role, and nobody else can connect to it. The password lives in a
+root-owned pgpass file, /etc/srv/postgres/<user>.pgpass, and from there goes into the site's .env."""
 from __future__ import annotations
 
 import glob
+import gzip
 import os
+import secrets
 import shutil
 import subprocess
+import sys
+import tempfile
 
-from .config import SrvError, read, template_path
+from .config import Site, SrvError, list_domains, load_site, read, template_path
 
 CONF_NAME = "90-srv.conf"
 UNIT = "postgresql"
@@ -67,10 +75,15 @@ def active() -> bool:
     return name is not None and subprocess.run(["systemctl", "is-active", "--quiet", name]).returncode == 0
 
 
-def query(sql: str) -> list[list[str]]:
-    """As the postgres user (peer authentication). The queries are orbit's own, with no user input."""
-    r = subprocess.run(["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-At", "-F", "\t", "-c", sql],
-                       capture_output=True, text=True, cwd="/")
+def _psql_admin(database: str | None = None) -> list[str]:
+    return ["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=1",
+            "-d", database or "postgres"]
+
+
+def query(sql: str, database: str | None = None) -> list[list[str]]:
+    """As the postgres user (peer authentication). The SQL goes on stdin, so passwords never appear in the
+    process list. The names in the queries are already validated (config.py)."""
+    r = subprocess.run(_psql_admin(database), input=sql, capture_output=True, text=True, cwd="/")
     if r.returncode != 0:
         raise SrvError(f"psql: {r.stderr.strip()}")
     return [line.split("\t") for line in r.stdout.splitlines()]
@@ -111,3 +124,227 @@ def databases() -> list[dict]:
     rows = query("select datname, pg_database_size(datname), pg_get_userbyid(datdba) from pg_database "
                  "where not datistemplate and datname <> 'postgres' order by datname")
     return [{"name": r[0], "size": int(r[1]), "owner": r[2]} for r in rows]
+
+
+# --- the sites' databases (DB=pgsql) -------------------------------------------------------
+
+CREDENTIALS = "/etc/srv/postgres"
+HOST = "127.0.0.1"
+PORT = "5432"
+_TABLES = "select count(*) from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema')"
+
+
+def ident(name: str) -> str:
+    """A quoted identifier: site users can contain -."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _require(site: Site) -> None:
+    if not installed() or not active():
+        raise SrvError("PostgreSQL is not installed or is stopped", "orbit postgres install")
+    if site.db != "pgsql":
+        raise SrvError(f"{site.domain} does not use PostgreSQL", f"add DB=pgsql to sites/{site.domain}/site.env")
+
+
+def _pgpass(site: Site) -> str:
+    return f"{CREDENTIALS}/{site.user}.pgpass"
+
+
+def pgpass_line(site: Site, password: str) -> str:
+    # secrets.token_urlsafe has neither : nor \, which pgpass would need escaped
+    return f"{HOST}:{PORT}:{site.db_name}:{site.user}:{password}\n"
+
+
+def _password(site: Site) -> str | None:
+    if not os.path.isfile(_pgpass(site)):
+        return None
+    line = read(_pgpass(site)).strip()
+    return line.split(":", 4)[4] if line.count(":") >= 4 else None
+
+
+def _write_pgpass(site: Site, password: str) -> None:
+    os.makedirs(CREDENTIALS, mode=0o700, exist_ok=True)
+    tmp = f"{_pgpass(site)}.srv-tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(pgpass_line(site, password))
+    os.replace(tmp, _pgpass(site))
+
+
+def _as_site(site: Site) -> tuple[list[str], dict]:
+    """psql as the site's role, over TCP with the password from root's pgpass file."""
+    return (["psql", "-X", "-h", HOST, "-p", PORT, "-U", site.user, "-d", site.db_name],
+            {**os.environ, "PGPASSFILE": _pgpass(site)})
+
+
+def env_values(site: Site, password: str) -> dict[str, str]:
+    return {"DB_CONNECTION": "pgsql", "DB_HOST": HOST, "DB_PORT": PORT, "DB_DATABASE": site.db_name,
+            "DB_USERNAME": site.user, "DB_PASSWORD": password}
+
+
+def sync_env(site: Site) -> bool:
+    """The credentials from the root-owned file into the site's .env; False if there is no .env yet."""
+    from . import ops
+
+    password = _password(site)
+    if password is None or not os.path.isfile(f"{site.app}/.env"):
+        return False
+    for key, value in env_values(site, password).items():
+        ops.env_set(site, key, value)
+    return True
+
+
+def exists(site: Site) -> tuple[bool, bool]:
+    db = query(f"select count(*) from pg_database where datname = '{site.db_name}'")[0][0] == "1"
+    user = query(f"select count(*) from pg_roles where rolname = '{site.user}'")[0][0] == "1"
+    return db, user
+
+
+def tables(site: Site) -> int:
+    return int(query(_TABLES, site.db_name)[0][0])
+
+
+def _create_database(site: Site) -> None:
+    # template0: UTF8 whatever the template1 of the cluster; only the site's role can connect
+    query(f"create database {ident(site.db_name)} owner {ident(site.user)} encoding 'UTF8' template template0")
+    query(f"revoke all on database {ident(site.db_name)} from public")
+
+
+def create(site: Site) -> dict:
+    """The site's role and database, if missing; then the credentials in the .env. Safe to run again."""
+    _require(site)
+    has_db, has_user = exists(site)
+    password = _password(site)
+    done = {"database": not has_db, "user": False, "env": False}
+    if not has_user or password is None:
+        # without the root-owned file the password is lost: make a new one
+        password = secrets.token_urlsafe(24)
+        verb = "alter" if has_user else "create"
+        query(f"{verb} role {ident(site.user)} with login password '{password}'")
+        _write_pgpass(site, password)
+        done["user"] = True
+    if not has_db:
+        _create_database(site)
+    else:
+        query(f"alter database {ident(site.db_name)} owner to {ident(site.user)}")
+    done["env"] = sync_env(site)
+    return done
+
+
+def password(site: Site) -> bool:
+    _require(site)
+    if not any(exists(site)):
+        raise SrvError(f"{site.domain}: database and role do not exist", f"orbit db create {site.domain}")
+    new = secrets.token_urlsafe(24)
+    query(f"alter role {ident(site.user)} with login password '{new}'")
+    _write_pgpass(site, new)
+    return sync_env(site)
+
+
+def site_databases() -> list[dict]:
+    """For orbit db list: the databases with size, tables and site, like db.databases()."""
+    if not installed() or not active():
+        return []
+    owners = {}
+    for domain in list_domains():
+        s = load_site(domain)
+        if s.db == "pgsql":
+            owners[s.db_name] = s
+    out = []
+    for row in databases():
+        s = owners.get(row["name"])
+        try:
+            count = int(query(_TABLES, row["name"])[0][0])
+        except SrvError:
+            count = 0
+        out.append({"name": row["name"], "size": row["size"], "tables": count, "engine": "pgsql",
+                    "site": s.domain if s else None, "user": s.user if s else row["owner"]})
+    return out
+
+
+def dump(site: Site, out) -> None:
+    """pg_dump of the database, compressed, to out (a file open in binary mode). Without owners and grants,
+    so it loads into any role's database."""
+    _require(site)
+    proc = subprocess.Popen(["runuser", "-u", "postgres", "--", "pg_dump", "--no-owner", "--no-privileges",
+                             site.db_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd="/")
+    with gzip.GzipFile(fileobj=out, mode="wb") as gz:
+        shutil.copyfileobj(proc.stdout, gz, 1 << 20)
+    err = proc.stderr.read().decode()
+    if proc.wait() != 0:
+        raise SrvError(f"pg_dump {site.db_name} failed: {err.strip()}")
+
+
+def load(site: Site, data) -> dict | None:
+    """Empties the database and loads a dump (.sql or .sql.gz) read from data, as the site's role, so what it
+    creates belongs to the site. If the database has tables, first a backup dump in /root/backups."""
+    from . import db
+
+    _require(site)
+    if not exists(site)[0]:
+        raise SrvError(f"database {site.db_name} does not exist", f"orbit db create {site.domain}")
+    if _password(site) is None:
+        raise SrvError(f"{site.domain}: credentials are missing", f"orbit db create {site.domain}")
+    saved = db.backup(site) if tables(site) else None
+    head = data.peek(2)[:2] if hasattr(data, "peek") else b""
+    stream = gzip.GzipFile(fileobj=data) if head == b"\x1f\x8b" else data
+    # with (force): the site's PHP may hold connections open
+    query(f"drop database {ident(site.db_name)} with (force)")
+    _create_database(site)
+    cmd, env = _as_site(site)
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd + ["-q", "-v", "ON_ERROR_STOP=1"], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=err, env=env)
+        try:
+            shutil.copyfileobj(stream, proc.stdin, 1 << 20)
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        if proc.wait() != 0:
+            err.seek(0)
+            hint = f"the previous backup is {saved['path']}" if saved else "the database was empty"
+            raise SrvError(f"import into {site.db_name} failed: {err.read().decode().strip()[-500:]}",
+                           f"the database is half loaded: run the import again ({hint}). "
+                           "A dump from elsewhere: pg_dump --no-owner --no-privileges")
+    return saved
+
+
+def drop(site: Site) -> dict | None:
+    """A backup dump, then the database, role and credentials are removed. None if there was nothing."""
+    from . import db
+
+    _require(site)
+    has_db, has_user = exists(site)
+    saved = db.backup(site) if has_db else None
+    if has_db:
+        query(f"drop database {ident(site.db_name)} with (force)")
+    if has_user:
+        query(f"drop role {ident(site.user)}")
+    if os.path.exists(_pgpass(site)):
+        os.remove(_pgpass(site))
+    return saved if (has_db or has_user) else None
+
+
+def shell(site: Site) -> None:
+    _require(site)
+    if _password(site) is None:
+        raise SrvError(f"{site.domain}: credentials are missing", f"orbit db create {site.domain}")
+    cmd, env = _as_site(site)
+    sys.stdout.flush()
+    os.execvpe("psql", cmd, env)
+
+
+def check_env(site: Site) -> str | None:
+    """Tries to log in with the credentials written in the .env; None if they work, otherwise the reason."""
+    env = {}
+    for line in read(f"{site.app}/.env").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            env[key.strip()] = value.strip().strip("\"'")
+    if env.get("DB_CONNECTION") != "pgsql":
+        return f"DB_CONNECTION={env.get('DB_CONNECTION', '')} in the .env"
+    # the password in the environment of psql, readable only by root, not on its command line
+    r = subprocess.run(["psql", "-X", "-w", "-At", "-h", env.get("DB_HOST", ""), "-p", env.get("DB_PORT") or PORT,
+                        "-U", env.get("DB_USERNAME", ""), "-d", env.get("DB_DATABASE", ""), "-c", "select 1"],
+                       capture_output=True, text=True, env={**os.environ, "PGPASSWORD": env.get("DB_PASSWORD", "")})
+    return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["psql failed"])[-1]

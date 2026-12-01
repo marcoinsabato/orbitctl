@@ -54,7 +54,7 @@ the server ask for confirmation in a dialog.
 | Node | `enter` on a row | `+` |
 |---|---|---|
 | Sites | opens the site | a new site, with questions ([below](#a-new-site-from-the-dashboard)); `+` also works on a site |
-| Databases | dump to a local file, new password (also in the `.env`), `mysql` console in the terminal, import a dump, drop (you type the database's name) | database and user for a site with `DB=mysql` that doesn't have them |
+| Databases | dump to a local file, new password (also in the `.env`), `mysql` or `psql` console in the terminal, import a dump, drop (you type the database's name) | database and user for a site with `DB=mysql` or `DB=pgsql` that doesn't have them |
 | Services | reload or restart (with confirmation), live log or the last 300 lines; for a site's program: restart and log | |
 | Cronjobs | run now (with confirmation), the full line. For a site's cron: `sites/<site>/cron` in your editor, then `plan` (commit and apply are still up to you) | |
 | Audit | details (with the command to update the package in the site's repository), the page on osv.dev, check the site or all sites again | |

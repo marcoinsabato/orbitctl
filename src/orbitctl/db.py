@@ -1,4 +1,7 @@
-"""The sites' MySQL: a database and a user for each site with DB=mysql. Runs on the server, as root.
+"""The sites' databases: a database and a user for each site with DB=mysql or DB=pgsql. Runs on the server, as root.
+
+This module is MySQL; for DB=pgsql each function hands over to postgres.py, with the same behaviour
+(_pg below), so callers use only db.*.
 
 orbit logs into MySQL as root with auth_socket (no password). Each site's credentials live in a
 root-owned file, /etc/srv/mysql/<user>.cnf, and from there go into the site's .env: the password
@@ -27,6 +30,14 @@ _DUMP = ["mysqldump", "--single-transaction", "--quick", "--routines", "--trigge
 def installed() -> bool:
     return shutil.which("mysql") is not None and \
         subprocess.run(["systemctl", "is-active", "--quiet", "mysql"]).returncode == 0
+
+
+def _pg(site: Site):
+    """postgres.py for a site with DB=pgsql, otherwise None (MySQL, here)."""
+    if site.db == "pgsql":
+        from . import postgres
+        return postgres
+    return None
 
 
 def _require(site: Site | None = None) -> None:
@@ -74,6 +85,8 @@ def env_values(site: Site, password: str) -> dict[str, str]:
 
 def sync_env(site: Site) -> bool:
     """The credentials from the root-owned file into the site's .env; False if there is no .env yet."""
+    if _pg(site):
+        return _pg(site).sync_env(site)
     password = _password(site)
     if password is None or not os.path.isfile(f"{site.app}/.env"):
         return False
@@ -89,11 +102,15 @@ def _exists(site: Site) -> tuple[bool, bool]:
 
 
 def tables(site: Site) -> int:
+    if _pg(site):
+        return _pg(site).tables(site)
     return int(query(f"select count(*) from information_schema.tables where table_schema = '{site.db_name}'")[0][0])
 
 
 def create(site: Site) -> dict:
     """The site's database and user, if missing; then the credentials in the .env. Safe to run again."""
+    if _pg(site):
+        return _pg(site).create(site)
     _require(site)
     has_db, has_user = _exists(site)
     password = _password(site)
@@ -113,6 +130,8 @@ def create(site: Site) -> dict:
 
 
 def password(site: Site) -> bool:
+    if _pg(site):
+        return _pg(site).password(site)
     _require(site)
     if not any(_exists(site)):
         raise SrvError(f"{site.domain}: database and user do not exist", f"orbit db create {site.domain}")
@@ -123,6 +142,13 @@ def password(site: Site) -> bool:
 
 
 def databases() -> list[dict]:
+    """MySQL's and PostgreSQL's, with size, tables and site; engine says which."""
+    from . import postgres
+
+    return _mysql_databases() + postgres.site_databases()
+
+
+def _mysql_databases() -> list[dict]:
     if not installed():
         return []
     owners = {}
@@ -138,13 +164,15 @@ def databases() -> list[dict]:
         if name in SYSTEM:
             continue
         s = owners.get(name)
-        out.append({"name": name, "size": int(float(size)), "tables": int(count),
+        out.append({"name": name, "size": int(float(size)), "tables": int(count), "engine": "mysql",
                     "site": s.domain if s else None, "user": s.user if s else None})
     return out
 
 
 def dump(site: Site, out) -> None:
     """mysqldump of the database, compressed, to out (a file open in binary mode)."""
+    if _pg(site):
+        return _pg(site).dump(site, out)
     _require(site)
     proc = subprocess.Popen(_DUMP + [site.db_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with gzip.GzipFile(fileobj=out, mode="wb") as gz:
@@ -167,6 +195,8 @@ def backup(site: Site) -> dict:
 def load(site: Site, data) -> dict | None:
     """Empties the database and loads a dump (.sql or .sql.gz) read from data.
     If the database has tables, first a backup dump in /root/backups, which it returns."""
+    if _pg(site):
+        return _pg(site).load(site, data)
     _require(site)
     if not _exists(site)[0]:
         raise SrvError(f"database {site.db_name} does not exist", f"orbit db create {site.domain}")
@@ -194,6 +224,8 @@ def load(site: Site, data) -> dict | None:
 
 def drop(site: Site) -> dict | None:
     """A backup dump, then the database, user and credentials are removed. None if there was nothing."""
+    if _pg(site):
+        return _pg(site).drop(site)
     _require(site)
     has_db, has_user = _exists(site)
     saved = backup(site) if has_db else None
@@ -207,6 +239,8 @@ def drop(site: Site) -> dict | None:
 
 
 def shell(site: Site) -> None:
+    if _pg(site):
+        return _pg(site).shell(site)
     _require(site)
     if _password(site) is None:
         raise SrvError(f"{site.domain}: credentials are missing", f"orbit db create {site.domain}")
@@ -215,6 +249,8 @@ def shell(site: Site) -> None:
 
 def check_env(site: Site) -> str | None:
     """Tries to log in with the credentials written in the .env; None if they work, otherwise the reason."""
+    if _pg(site):
+        return _pg(site).check_env(site)
     env = {}
     for line in read(f"{site.app}/.env").splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
