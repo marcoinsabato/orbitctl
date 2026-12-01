@@ -24,7 +24,7 @@ import project  # noqa: E402
 
 project.setup()
 
-from orbitctl import audit, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, redis, remote, resources, runtimes, security, services, ui  # noqa: E402
+from orbitctl import audit, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, postgres, redis, remote, resources, runtimes, security, services, ui  # noqa: E402
 from orbitctl import site as sitecmd  # noqa: E402
 from orbitctl.config import ENGINE, PROJECT, SrvError, list_domains, load_site, parse_env  # noqa: E402
 from orbitctl.render import render  # noqa: E402
@@ -808,6 +808,29 @@ class Redis(unittest.TestCase):
     def test_parser(self):
         a = cli._parser().parse_args(["redis", "list", "--json"])
         self.assertEqual((a.command, a.redis_command, a.json), ("redis", "list", True))
+
+
+class Postgres(unittest.TestCase):
+    def test_version(self):
+        self.assertEqual(postgres.parse_version("psql (PostgreSQL) 16.4 (Ubuntu 16.4-0ubuntu0.24.04.2)\n"), "16.4")
+        self.assertIsNone(postgres.parse_version(""))
+        self.assertIsNone(postgres.parse_version("mysql  Ver 8.0.39"))
+
+    def test_local_only(self):
+        for ok in ("localhost", "127.0.0.1", "127.0.0.1, ::1", "localhost,::1"):
+            self.assertTrue(postgres.local_only(ok), ok)
+        for bad in ("*", "0.0.0.0", "localhost,203.0.113.10", ""):
+            self.assertFalse(postgres.local_only(bad), bad)
+
+    def test_template(self):
+        with open(os.path.join(ENGINE, "templates", "postgres.conf")) as f:
+            conf = f.read()
+        self.assertIn("listen_addresses = 'localhost'\n", conf)
+
+    def test_parser(self):
+        a = cli._parser().parse_args(["postgres", "list", "--json"])
+        self.assertEqual((a.command, a.postgres_command, a.json), ("postgres", "list", True))
+        self.assertEqual(cli._parser().parse_args(["postgres", "install"]).postgres_command, "install")
 
 
 class Runtimes(unittest.TestCase):

@@ -182,6 +182,18 @@ def server_checks() -> list[dict]:
     elif needed or shutil.which("mysqld"):
         out.append(_check(S, "mysql", FAIL, "not installed or stopped", "MYSQL=1 ./bootstrap.sh; systemctl status mysql"))
 
+    from . import postgres
+
+    if postgres.installed():
+        try:
+            listen = postgres.query("show listen_addresses")[0][0]
+            local = postgres.local_only(listen)
+            out.append(_check(S, "postgres", OK if local else FAIL,
+                              f"{postgres.version()}, active, only on localhost" if local else f"listen_addresses {listen}",
+                              "" if local else "templates/postgres.conf missing or overridden: orbit postgres install"))
+        except SrvError as e:
+            out.append(_check(S, "postgres", FAIL, e.message, f"systemctl status {postgres.unit()}; tail -n 50 {postgres.log(postgres.cluster())}"))
+
     from . import redis
 
     if redis.installed():

@@ -6,7 +6,7 @@ Run your own web server like a hosting panel, with every change in git.
 static and Next.js. It handles:
 - nginx, PHP-FPM pools and supervisor workers;
 - cron, Let's Encrypt certificates and deploy keys;
-- MySQL and Redis;
+- MySQL, PostgreSQL and Redis;
 - backups with restic;
 - monitoring with push notifications;
 - DNS records.
@@ -65,7 +65,7 @@ orbit keeps the convenience and moves that state into files.
 | Site types | `laravel`, `php`, `static` (with an optional build step), `nextjs` (`next start` under supervisor) |
 | Deploys | a root-owned deploy script per site, started by GitHub Actions over SSH with a key that can run only that script |
 | Runtimes | several PHP, Node and Python versions side by side, one per site in `site.env` |
-| Data | MySQL 8 per site (database, user, password written into `.env`), SQLite, Redis per site on a private socket |
+| Data | MySQL 8 per site (database, user, password written into `.env`), SQLite, PostgreSQL on localhost, Redis per site on a private socket |
 | Backups | nightly restic snapshots per site (`.env`, databases, uploads) to S3-compatible storage |
 | Monitoring | `orbit doctor` checks every 5 minutes, alerts on your phone through [ntfy](https://ntfy.sh) |
 | Security | firewall, fail2ban, key-only SSH, automatic security updates, a nightly audit of each site's dependencies against [OSV](https://osv.dev) |
@@ -169,7 +169,7 @@ git commit -am "config: example.com, more retries" && orbit apply example.com
 | [Server setup](docs/bootstrap.md) | what `bootstrap.sh` installs and configures |
 | [Certificates](docs/cert.md) | Let's Encrypt |
 | [Runtimes](docs/runtimes.md) | PHP, Node and Python versions, OPcache |
-| [MySQL](docs/db.md), [Redis](docs/redis.md) | databases and Redis for each site |
+| [MySQL](docs/db.md), [PostgreSQL](docs/postgres.md), [Redis](docs/redis.md) | databases and Redis for each site |
 | [Backups](docs/backup.md) | restic, restore, disaster recovery |
 | [Monitoring](docs/monitor.md) | alerts with ntfy |
 | [DNS](docs/dns.md) | DNS providers, moving a site to the new server |

@@ -28,7 +28,7 @@ then fails because the server isn't ready yet.
 | orbit | marks the server, links the launcher | `/etc/srv-server`, `/usr/local/bin/orbit` |
 | PHP repository | `orbit php repository`: `packages.sury.org` with its key, PHP in the automatic updates, the old Launchpad PPA removed. Before any `apt-get update`, which fails on the PPA ([runtimes.md](runtimes.md#the-php-repository)) | `/etc/apt/sources.list.d/php.sources`, `/etc/apt/apt.conf.d/51unattended-upgrades-sites` |
 | Base packages | `apt upgrade`, then nginx, supervisor, sqlite3, ssl-cert, certbot, ufw, fail2ban, unattended-upgrades, restic, git, curl, unzip, gettext-base | |
-| PHP | for each version in `PHP_VERSIONS`: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath, gd, opcache, redis | `/etc/php/<v>/` |
+| PHP | for each version in `PHP_VERSIONS`: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath, gd, opcache, redis, pgsql | `/etc/php/<v>/` |
 | Generic pool | each version's `www` pool switches to `pm = ondemand`. It stays, because php-fpm doesn't start without a pool, but it keeps no processes running | `/etc/php/<v>/fpm/pool.d/www.conf` |
 | MySQL | with `MYSQL=1`, or if already installed ([db.md](db.md)) | `/etc/mysql/mysql.conf.d/90-srv.cnf` |
 | Composer | only if missing | `/usr/local/bin/composer` |
@@ -42,6 +42,7 @@ then fails because the server isn't ready yet.
 | Swap | a 2 GB file, only if `/swapfile` isn't already active | `/swapfile`, `/etc/fstab` |
 | Runtimes | `orbit php install` for each version (OPcache settings), `orbit node install $NODE_MAJOR`: the official nodejs.org binaries, and the cron that updates them ([runtimes.md](runtimes.md)). No system Node in `/usr/bin` | `/opt/node/<major>`, `/etc/cron.d/srv-runtimes` |
 | Redis | with `REDIS=1`: `orbit redis install` ([redis.md](redis.md)) | |
+| PostgreSQL | with `POSTGRES=1`, or if already installed: `orbit postgres install` ([postgres.md](postgres.md)) | `/etc/postgresql/<v>/main/conf.d/90-srv.conf` |
 | Audit | `orbit audit cron`: the sites' security checks every night | `/etc/cron.d/srv-audit` |
 
 ## Parameters
@@ -51,6 +52,7 @@ then fails because the server isn't ready yet.
 | `PHP_VERSIONS` | environment | `8.4` | versions separated by spaces |
 | `MYSQL` | environment | `0` | `1` installs MySQL 8 ([db.md](db.md)); once installed, it is kept up to date |
 | `REDIS` | environment | `0` | `1` runs `orbit redis install` ([redis.md](redis.md)) |
+| `POSTGRES` | environment | `0` | `1` runs `orbit postgres install` ([postgres.md](postgres.md)); once installed, it is kept up to date |
 | `TIMEZONE` | environment or `server.env` | unchanged | for example `Europe/Berlin` |
 | `NODE_MAJOR` | top of the script | `22` | the Node version installed in `/opt/node`; others with `orbit node install` |
 | `SWAP_SIZE` | top of the script | `2G` | |
@@ -72,6 +74,7 @@ You can run it again whenever you want. What happens to each part:
 - The sites' services aren't restarted if nothing changes:
   - PHP-FPM restarts only on the first run;
   - MySQL restarts only if `templates/mysql.cnf` changed;
+  - PostgreSQL restarts only if `templates/postgres.conf` changed;
   - nginx and ssh get a reload, so open connections stay.
 
   `apt upgrade` can restart them if an update of PHP, nginx or MySQL arrives:

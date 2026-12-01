@@ -65,6 +65,10 @@ Redis, one per site with REDIS=on in site.env (docs/redis.md):
   redis list                    the sites' Redis: active, memory, keys
   redis install                 the redis-server package; the system Redis stays off
 
+PostgreSQL, only on localhost (docs/postgres.md):
+  postgres list                 version, state and databases: size, owner
+  postgres install              the postgresql package with orbit's settings (templates/postgres.conf)
+
 site security, by kind of project:
   audit run <site>|--all        packages (lockfiles and the OSV database), Laravel configuration, exposed files
   audit show [site]             the latest result, without running the checks again
@@ -76,7 +80,7 @@ server security:
   reboot --yes                  reboots the server (in 5 seconds)
 
 the server's services and crons:
-  service list                  nginx, PHP-FPM, MySQL, supervisor, cron, fail2ban, ssh and the sites' workers
+  service list                  nginx, PHP-FPM, MySQL, PostgreSQL, supervisor, cron, fail2ban, ssh and the sites' workers
   service reload|restart <name> after the configuration test (nginx -t, php-fpm -t); ssh reload only
   service logs <name> [-n] [-f] the service's journal
   cron list                     the crons of the sites, of orbit and of the system: plain schedule, next and last run
@@ -256,6 +260,10 @@ def _parser() -> argparse.ArgumentParser:
     rd = sub.add_parser("redis", help="the sites' Redis").add_subparsers(dest="redis_command", metavar="<list|install>")
     rd.add_parser("list").add_argument("--json", action="store_true")
     rd.add_parser("install")
+
+    pg = sub.add_parser("postgres", help="PostgreSQL").add_subparsers(dest="postgres_command", metavar="<list|install>")
+    pg.add_parser("list").add_argument("--json", action="store_true")
+    pg.add_parser("install")
 
     au = sub.add_parser("audit", help="site security: packages, configuration, exposure").add_subparsers(
         dest="audit_command", metavar="<run|show|cron>")
@@ -1020,6 +1028,37 @@ def _redis(a) -> int:
     return 0
 
 
+def _postgres(a) -> int:
+    from . import postgres
+    from .runtimes import php_installed
+
+    if a.postgres_command == "install":
+        new = postgres.install()
+        print(f"PostgreSQL {postgres.version()} " + ("installed" if new else "already there")
+              + f"; settings in {postgres.conf_path(postgres.cluster())}, only on localhost")
+        for v in php_installed():
+            if not os.path.isfile(f"/etc/php/{v}/mods-available/pgsql.ini"):
+                print(f"PHP {v}'s pgsql extension is missing: orbit php install {v}")
+        return 0
+    if not postgres.installed():
+        if a.json:
+            _print_json({"version": None, "active": False, "databases": []})
+        else:
+            print("PostgreSQL not installed: orbit postgres install")
+        return 0
+    active = postgres.active()
+    data = postgres.databases() if active else []
+    if a.json:
+        _print_json({"version": postgres.version(), "active": active, "databases": data})
+        return 0
+    print(f"PostgreSQL {postgres.version()}; " + ("active" if active else f"stopped: orbit service restart {postgres.unit()}"))
+    for r in data:
+        print(f"{r['name']:<32} {_size(r['size']):>10}  owner {r['owner']}")
+    if active and not data:
+        print("no database yet")
+    return 0
+
+
 def _local(a) -> int:
     from . import ops, resources
 
@@ -1126,6 +1165,9 @@ def _local(a) -> int:
 
     if a.command == "redis":
         return _redis(a)
+
+    if a.command == "postgres":
+        return _postgres(a)
 
     if a.command == "security":
         return _security(a)
@@ -1291,7 +1333,7 @@ def _local(a) -> int:
 def main(argv: list[str]) -> int:
     parser = _parser()
     a = parser.parse_args(argv)
-    if not a.command or any(a.command == c and not getattr(a, f"{c}_command") for c in ("env", "old", "site", "db", "backup", "dns", "monitor", "php", "node", "python", "redis", "service", "cron",
+    if not a.command or any(a.command == c and not getattr(a, f"{c}_command") for c in ("env", "old", "site", "db", "backup", "dns", "monitor", "php", "node", "python", "redis", "postgres", "service", "cron",
                                                          "security", "audit")):
         parser.print_help()
         return 2

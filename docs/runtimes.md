@@ -24,7 +24,7 @@ installs, removes and updates them, without manual ssh.
 
 PHP comes from Ondřej Surý's repository, `packages.sury.org`, as in
 `bootstrap.sh` ([below](#the-php-repository)), with these packages: fpm, cli, sqlite3, mysql, mbstring, xml, curl, zip, intl, bcmath,
-gd, opcache, redis. `install` also does the following:
+gd, opcache, redis, pgsql. `install` also does the following:
 - it sets the generic `www` pool to `ondemand`, so no process runs;
 - it sets `ProtectProc=invisible` for PHP-FPM;
 - it writes the OPcache settings;
@@ -79,7 +79,7 @@ only what is missing.
 Servers prepared before December 2026 use Ondřej's Launchpad PPA
 (`ppa:ondrej/php`), which is being retired. Its `Label` changed to
 `PPA for PHP (deprecated)`, so `apt-get update` fails, and with it
-`orbit php|redis install`. Accepting the new label isn't enough:
+`orbit php|redis|postgres install`. Accepting the new label isn't enough:
 when the PPA closes, PHP stops receiving updates without any warning.
 `orbit php repository` moves the server. It removes the PPA's source and
 replaces `origin=LP-PPA-ondrej-php` in the automatic updates. It doesn't

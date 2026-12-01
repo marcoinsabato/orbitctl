@@ -22,11 +22,12 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit backup status [--json]` | repository, schedule and retention, without keys or passwords |
 | `orbit php\|node\|python list [--json]` | installed versions and the sites using them ([runtimes.md](runtimes.md)) |
 | `orbit redis list [--json]` | the sites' Redis: running, memory, keys ([redis.md](redis.md)) |
+| `orbit postgres list [--json]` | PostgreSQL: version, state, databases with size and owner ([postgres.md](postgres.md)) |
 | `orbit monitor status [--json]` | the monitor's last run and open problems ([monitor.md](monitor.md)) |
 | `orbit audit show [site] [--json]` | the last security check of the sites ([below](#orbit-audit)), without running it again |
 | `orbit audit run <site>\|--all` | the security check now; stores the result on the server |
 | `orbit security show [--json]` | firewall rules, fail2ban and banned IPs, effective ssh settings (`sshd -T`), root's keys (type, fingerprint and comment only), deploy keys, logins and failed attempts in the last 24 hours, pending updates, reboot required |
-| `orbit service list [--json]` | the server's services (nginx, PHP-FPM, MySQL, supervisor, cron, fail2ban, ssh, updates): state, since when, memory; and the sites' programs under supervisor |
+| `orbit service list [--json]` | the server's services (nginx, PHP-FPM, MySQL, PostgreSQL, supervisor, cron, fail2ban, ssh, updates): state, since when, memory; and the sites' programs under supervisor |
 | `orbit service logs <name> [-n 100] [-f]` | the journal of a service from the list |
 | `orbit cron list [--json]` | the crons in `/etc/cron.d`: the sites', orbit's (`srv-*`) and the system's, with a readable schedule, next run and last run (from cron's journal). The id is `file:line` |
 | `orbit dns show <site> [--json]` | the site's DNS records at the provider, and what DNS answers ([dns.md](dns.md)) |
@@ -63,6 +64,7 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit php repository` | PHP from `packages.sury.org`, in the automatic updates, in place of the old Launchpad PPA ([runtimes.md](runtimes.md#the-php-repository)) |
 | `orbit node\|python update` | to the latest patch release (a cron does it every Monday) |
 | `orbit redis install` | the `redis-server` package, with the system Redis turned off: each site with `REDIS=on` gets its own ([redis.md](redis.md)) |
+| `orbit postgres install` | the `postgresql` package, only on localhost, with `templates/postgres.conf` ([postgres.md](postgres.md)) |
 | `orbit monitor init\|test\|run` | alerts with ntfy: configuration (in your terminal), test notification, one run now ([monitor.md](monitor.md)) |
 | `orbit dns init\|ttl\|switch` | from your computer: the provider's API keys, the ttl of a site's records, the `A` records from the old server to this one ([dns.md](dns.md)) |
 | `orbit dns add\|set\|rm <name> <type> [value]` | one record of a zone: new, changed, removed; with confirmation |
@@ -91,7 +93,7 @@ Checks without changing anything:
 
 | Where | What |
 |---|---|
-| server | services running, `nginx -t` and `php-fpm -t`, fail2ban's `sshd` jail, ufw with 22/80/443, ssh with keys only, `ProtectProc`, automatic updates, reboot required, disk, memory, swap, timezone (`TIMEZONE` in `server.env`, if set), certbot's timer and last renewal, backups configured, monitor running, PHP, Node and Python versions no site uses, failed Node and Python updates, MySQL only on 127.0.0.1 (if installed), `orbit` installed |
+| server | services running, `nginx -t` and `php-fpm -t`, fail2ban's `sshd` jail, ufw with 22/80/443, ssh with keys only, `ProtectProc`, automatic updates, reboot required, disk, memory, swap, timezone (`TIMEZONE` in `server.env`, if set), certbot's timer and last renewal, backups configured, monitor running, PHP, Node and Python versions no site uses, failed Node and Python updates, MySQL only on 127.0.0.1 (if installed), PostgreSQL only on localhost (if installed), `orbit` installed |
 | server | orphan configuration: nginx files, pools, supervisor, cron or deploy files, and users of the `sites` group, belonging to sites no longer in `sites/` |
 | each site | user created, configuration equal to the committed one (empty `plan`), certificate and expiry, supervisor programs running, ssh keys read from root's file, HTTPS response (on the server itself, without DNS), `.env` present, with `DB=mysql` the database present and the `.env` credentials working, last backup successful and less than 30 hours old, the security audit |
 

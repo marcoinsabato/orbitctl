@@ -28,7 +28,7 @@ import urllib.request
 from .config import SrvError, list_domains, load_site
 
 # The same packages as bootstrap.sh (a test checks that the two lists are equal)
-PHP_EXTENSIONS = ("fpm", "cli", "sqlite3", "mysql", "mbstring", "xml", "curl", "zip", "intl", "bcmath", "gd", "opcache", "redis")
+PHP_EXTENSIONS = ("fpm", "cli", "sqlite3", "mysql", "mbstring", "xml", "curl", "zip", "intl", "bcmath", "gd", "opcache", "redis", "pgsql")
 
 # packages.sury.org: the key comes as a package, which then keeps itself up to date from the repository
 SURY_KEYRING = "/usr/share/keyrings/debsuryorg-archive-keyring.gpg"

@@ -127,6 +127,7 @@ src/orbitctl/
   db.py                 the sites' MySQL: databases, users, dumps, imports
   backup.py             restic: init, run, list, restore, check
   redis.py              one Redis per site
+  postgres.py           PostgreSQL: install, settings, databases
   runtimes.py           PHP (apt), Node (/opt/node) and Python (uv, /opt/python) versions
   opcache.py            OPcache status, read through PHP-FPM over FastCGI
   services.py, crons.py the server's services and crons

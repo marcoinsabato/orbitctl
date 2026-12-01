@@ -45,6 +45,10 @@ def known() -> dict[str, dict]:
         out[f"php{v}-fpm"] = {"description": f"PHP {v}", "reload": True, "restart": True, "test": [f"php-fpm{v}", "-t"]}
     if _exists("mysql"):
         out["mysql"] = {"description": "database MySQL", "reload": False, "restart": True, "test": None}
+    from .postgres import unit as postgres_unit
+    pg = postgres_unit()
+    if pg and _exists(pg):  # the cluster's unit: postgresql.service is only a wrapper, always "active (exited)"
+        out[pg] = {"description": "database PostgreSQL", "reload": True, "restart": True, "test": None}
     return out
 
 

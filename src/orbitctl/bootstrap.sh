@@ -3,12 +3,14 @@
 #   PHP_VERSIONS="8.3 8.4" ./bootstrap.sh
 #   MYSQL=1 ./bootstrap.sh            also MySQL 8, for the sites with DB=mysql
 #   REDIS=1 ./bootstrap.sh            also Redis, for the sites with REDIS=on (or later: orbit redis install)
+#   POSTGRES=1 ./bootstrap.sh         also PostgreSQL, only on localhost (or later: orbit postgres install)
 #   TIMEZONE=Europe/Rome ./bootstrap.sh   the timezone of crons and logs (or TIMEZONE in server.env)
 set -euo pipefail
 
 PHP_VERSIONS="${PHP_VERSIONS:-8.4}"
 MYSQL="${MYSQL:-0}"
 REDIS="${REDIS:-0}"
+POSTGRES="${POSTGRES:-0}"
 NODE_MAJOR=22   # orbit node install, in /opt/node (docs/runtimes.md)
 SWAP_SIZE=2G
 
@@ -36,7 +38,7 @@ apt-get -y install ca-certificates curl git unzip gettext-base \
 for v in $PHP_VERSIONS; do
   apt-get -y install "php$v-fpm" "php$v-cli" "php$v-sqlite3" "php$v-mysql" "php$v-mbstring" \
     "php$v-xml" "php$v-curl" "php$v-zip" "php$v-intl" "php$v-bcmath" "php$v-gd" "php$v-opcache" \
-    "php$v-redis"
+    "php$v-redis" "php$v-pgsql"
   # the generic pool stays (php-fpm does not start without a pool) but keeps no processes running;
   # restart only the first time: running the script again does not stop the sites
   www="/etc/php/$v/fpm/pool.d/www.conf"
@@ -122,6 +124,11 @@ orbit node install "$NODE_MAJOR"
 # Redis: the program for the sites' Redis; the system service stays off (docs/redis.md)
 if [ "$REDIS" = 1 ] || command -v redis-server >/dev/null; then
   orbit redis install
+fi
+
+# PostgreSQL: Ubuntu's package, only on localhost, with templates/postgres.conf (docs/postgres.md)
+if [ "$POSTGRES" = 1 ] || [ -d /etc/postgresql ]; then
+  orbit postgres install
 fi
 
 # the sites' security checks every night at 4:00 (orbit audit)
