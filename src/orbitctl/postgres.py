@@ -37,9 +37,21 @@ PGDG_ORIGIN = "apt.postgresql.org"
 
 
 def cluster() -> str | None:
-    """The major version of the main cluster (/etc/postgresql/<major>/main); None if there is none."""
-    found = sorted((p.split("/")[3] for p in glob.glob("/etc/postgresql/*/main")), key=lambda v: int(v) if v.isdigit() else 0)
+    """The major version of the main cluster (/etc/postgresql/<major>/main/postgresql.conf); None if there is
+    none. A folder without postgresql.conf is what a dropped cluster leaves behind: orbit's conf.d file."""
+    found = sorted((p.split("/")[3] for p in glob.glob("/etc/postgresql/*/main/postgresql.conf")),
+                   key=lambda v: int(v) if v.isdigit() else 0)
     return found[-1] if found else None
+
+
+def _remove_leftovers() -> list[str]:
+    """/etc/postgresql/<major> folders without a cluster: only orbit's settings file is left in them."""
+    gone = []
+    for path in sorted(glob.glob("/etc/postgresql/*")):
+        if os.path.isdir(path) and not glob.glob(f"{path}/*/postgresql.conf"):
+            shutil.rmtree(path)
+            gone.append(path)
+    return gone
 
 
 def unit() -> str | None:
@@ -178,6 +190,7 @@ def _drop_empty_cluster(old: str, wanted: str) -> None:
                        f"upgrade by hand with pg_upgradecluster, or POSTGRES_VERSION={old} in server.env")
     _apt(["pg_dropcluster", "--stop", old, "main"], f"removal of the empty PostgreSQL {old} cluster")
     _apt(["apt-get", "-y", "purge", f"postgresql-{old}"], f"removal of postgresql-{old}")
+    _remove_leftovers()
 
 
 def install() -> dict:
@@ -191,6 +204,8 @@ def install() -> dict:
         _drop_empty_cluster(current, wanted)
         replaced = current
     repository = _pgdg() if wanted else []
+    if wanted:
+        repository += [f"removed {path}: no cluster in it" for path in _remove_leftovers()]
     present = installed()
     if not present or repository:
         _apt(["apt-get", "update"], "apt-get update")
