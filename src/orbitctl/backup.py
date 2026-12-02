@@ -115,7 +115,8 @@ def _stage(site: Site, staging: str) -> list[str]:
     return got
 
 
-def run_site(site: Site) -> dict:
+def run_site(site: Site, forget: bool = True) -> dict:
+    """A snapshot of the site; then, unless forget is False, the old ones beyond KEEP are forgotten."""
     env = _env()
     os.makedirs(STAGING, mode=0o700, exist_ok=True)
     staging = f"{STAGING}/{site.domain}"
@@ -130,7 +131,8 @@ def run_site(site: Site) -> dict:
         r = _restic(["backup", "--json", "--host", "srv", "--tag", _tag(site), *paths], env)
         summary = next((json.loads(line) for line in reversed(r.stdout.splitlines())
                         if '"message_type":"summary"' in line), {})
-        _restic(["forget", "--host", "srv", "--tag", _tag(site), *KEEP], env)
+        if forget:
+            _restic(["forget", "--host", "srv", "--tag", _tag(site), *KEEP], env)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "ok": True,
@@ -181,13 +183,24 @@ def snapshots(site: Site) -> list[dict]:
     return [{"id": s["short_id"], "time": s["time"][:19], "paths": s["paths"]} for s in json.loads(r.stdout or "[]")]
 
 
+def restore_target(site: Site, snapshot: str, known: list[dict]) -> str:
+    """The id to restore, fixed BEFORE the backup of now: afterwards "latest" would be that backup itself."""
+    if snapshot == "latest":
+        if not known:
+            raise SrvError(f"{site.domain} has no snapshot yet", f"orbit backup run {site.domain}")
+        return max(known, key=lambda s: s["time"])["id"]
+    if not any(s["id"] == snapshot for s in known):
+        raise SrvError(f"snapshot {snapshot} is not from {site.domain}", f"orbit backup list {site.domain}")
+    return snapshot
+
+
 def restore(site: Site, snapshot: str) -> dict:
-    """Restores the site's .env, database and storage/app from a snapshot. First a backup of now."""
+    """Restores the site's .env, database and storage/app from a snapshot. First a backup of now, without
+    forget: with --keep-daily, forget would drop the same-day snapshot being restored."""
     from . import db
 
-    if snapshot != "latest" and not any(s["id"] == snapshot for s in snapshots(site)):
-        raise SrvError(f"snapshot {snapshot} is not from {site.domain}", f"orbit backup list {site.domain}")
-    before = run_site(site)
+    snapshot = restore_target(site, snapshot, snapshots(site))
+    before = run_site(site, forget=False)
     _save(site, before)
     user = pwd.getpwnam(site.user)
     os.makedirs(STAGING, mode=0o700, exist_ok=True)

@@ -70,7 +70,10 @@ Running it again with new keys replaces them.
 | `orbit backup check` | checks the repository's integrity |
 
 `restore` first backs up the site as it is now, so even a wrong restore can be
-undone. Then it puts the files back, loads the MySQL or PostgreSQL dump into the database,
+undone. The snapshot to restore is chosen before that backup (so "latest" is
+never the backup just made), and that backup forgets nothing: with
+`--keep-daily`, forgetting would drop a snapshot from the same day, the one
+being restored included. Then it puts the files back, loads the MySQL or PostgreSQL dump into the database,
 and runs `orbit apply`. Files in `storage/app` created after the snapshot stay.
 
 ## Checks

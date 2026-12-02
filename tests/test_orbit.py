@@ -24,9 +24,9 @@ import project  # noqa: E402
 
 project.setup()
 
-from orbitctl import audit, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, postgres, redis, remote, resources, runtimes, security, services, ui  # noqa: E402
+from orbitctl import audit, backup, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, postgres, redis, remote, resources, runtimes, security, services, ui  # noqa: E402
 from orbitctl import site as sitecmd  # noqa: E402
-from orbitctl.config import ENGINE, PROJECT, SrvError, list_domains, load_site, parse_env  # noqa: E402
+from orbitctl.config import ENGINE, PROJECT, Site, SrvError, list_domains, load_site, parse_env  # noqa: E402
 from orbitctl.render import render  # noqa: E402
 from orbitctl.resources import Absent, authorized_keys, site_files  # noqa: E402
 
@@ -832,6 +832,21 @@ class Redis(unittest.TestCase):
     def test_parser(self):
         a = cli._parser().parse_args(["redis", "list", "--json"])
         self.assertEqual((a.command, a.redis_command, a.json), ("redis", "list", True))
+
+
+class BackupRestore(unittest.TestCase):
+    def test_restore_target(self):
+        site = Site(domain="example.com", aliases="", user="example", php="8.4", repo="", branch="main",
+                    cert_email="", upload_max="64M", dir="")
+        known = [{"id": "aaaa1111", "time": "2026-12-01T03:30:00", "paths": []},
+                 {"id": "bbbb2222", "time": "2026-12-02T16:20:00", "paths": []}]
+        # fixed before the backup of now, which would otherwise become "latest"
+        self.assertEqual(backup.restore_target(site, "latest", known), "bbbb2222")
+        self.assertEqual(backup.restore_target(site, "aaaa1111", known), "aaaa1111")
+        with self.assertRaises(SrvError):
+            backup.restore_target(site, "cccc3333", known)
+        with self.assertRaises(SrvError):
+            backup.restore_target(site, "latest", [])
 
 
 class Postgres(unittest.TestCase):
