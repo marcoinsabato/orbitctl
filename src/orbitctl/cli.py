@@ -876,7 +876,7 @@ def _backup(a) -> int:
             raise SrvError(f"backup restore replaces .env, database and storage/app of {site.domain}",
                            "add --yes to confirm")
         r = backup.restore(site, a.snapshot)
-        print(f"{site.domain}: restored {', '.join(r['restored']) or 'nothing'} from snapshot {a.snapshot}")
+        print(f"{site.domain}: restored {', '.join(r['restored']) or 'nothing'} from snapshot {r['snapshot']}")
         print(f"  the data before the restore is in snapshot {r['before']}")
         _apply(site)
         return 0

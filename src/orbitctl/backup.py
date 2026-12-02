@@ -232,7 +232,7 @@ def restore(site: Site, snapshot: str) -> dict:
                 for name in dirs + files:
                     os.chown(os.path.join(root, name), user.pw_uid, user.pw_gid)
             done.append("storage/app")
-    return {"restored": done, "before": before["snapshot"]}
+    return {"restored": done, "snapshot": snapshot, "before": before["snapshot"]}
 
 
 def check() -> str:
