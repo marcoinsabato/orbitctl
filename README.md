@@ -65,7 +65,7 @@ orbit keeps the convenience and moves that state into files.
 | Site types | `laravel`, `php`, `static` (with an optional build step), `nextjs` (`next start` under supervisor) |
 | Deploys | a root-owned deploy script per site, started by GitHub Actions over SSH with a key that can run only that script |
 | Runtimes | several PHP, Node and Python versions side by side, one per site in `site.env` |
-| Data | MySQL 8 or PostgreSQL 16 per site (database, user, password written into `.env`), SQLite, Redis per site on a private socket |
+| Data | MySQL 8 or PostgreSQL (Ubuntu's 16, or any version from apt.postgresql.org) per site (database, user, password written into `.env`), SQLite, Redis per site on a private socket |
 | Backups | nightly restic snapshots per site (`.env`, databases, uploads) to S3-compatible storage |
 | Monitoring | `orbit doctor` checks every 5 minutes, alerts on your phone through [ntfy](https://ntfy.sh) |
 | Security | firewall, fail2ban, key-only SSH, automatic security updates, a nightly audit of each site's dependencies against [OSV](https://osv.dev) |

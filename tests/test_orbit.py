@@ -630,6 +630,8 @@ class SiteNew(unittest.TestCase):
         self.assertEqual(postgres.pgpass_line(site, "pw"), "127.0.0.1:5432:test_srv:test-srv:pw\n")
         self.assertEqual(postgres.ident("test-srv"), '"test-srv"')
         self.assertEqual(postgres.ident('a"b'), '"a""b"')
+        self.assertEqual(postgres.create_database_sql(site),
+                         'create database "test_srv" owner "test-srv" encoding \'UTF8\' template template0')
         with self.assertRaises(SrvError):
             sitecmd.new("other.test", repo="git@github.com:example/test.git", db="postgres")
 
@@ -644,7 +646,13 @@ class SiteNew(unittest.TestCase):
                 f.write(base + extra)
             site = load_site(self.DOMAIN)
             self.assertEqual((site.db, site.db_name), expected)
-        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=with-dash\n", "DB=pgsql\nDB_NAME=Upper\n"):
+        with open(f"{path}/site.env", "w") as f:
+            f.write(base + "DB=pgsql\nDB_LOCALE=de\n")
+        site = load_site(self.DOMAIN)
+        self.assertEqual(site.db_locale, "de")
+        self.assertTrue(postgres.create_database_sql(site).endswith(" template template0 locale_provider icu icu_locale 'de'"))
+        for bad in ("DB=postgres\n", "DB=mysql\nDB_NAME=with-dash\n", "DB=pgsql\nDB_NAME=Upper\n",
+                    "DB=mysql\nDB_LOCALE=de\n", "DB_LOCALE=de\n", "DB=pgsql\nDB_LOCALE=de';drop\n"):
             with open(f"{path}/site.env", "w") as f:
                 f.write(base + bad)
             with self.assertRaises(SrvError):
@@ -831,6 +839,25 @@ class Postgres(unittest.TestCase):
         self.assertEqual(postgres.parse_version("psql (PostgreSQL) 16.4 (Ubuntu 16.4-0ubuntu0.24.04.2)\n"), "16.4")
         self.assertIsNone(postgres.parse_version(""))
         self.assertIsNone(postgres.parse_version("mysql  Ver 8.0.39"))
+
+    def test_wanted_version(self):
+        self.assertEqual(postgres.wanted_version({}), "")
+        self.assertEqual(postgres.wanted_version({"POSTGRES_VERSION": "17"}), "17")
+        for bad in ("16.4", "9", "13", "17 ", "latest"):
+            with self.assertRaises(SrvError, msg=bad):
+                postgres.wanted_version({"POSTGRES_VERSION": bad})
+
+    def test_pgdg_repository(self):
+        sources = postgres.pgdg_sources("noble")
+        self.assertIn("URIs: https://apt.postgresql.org/pub/repos/apt\n", sources)
+        self.assertIn("Suites: noble-pgdg\n", sources)
+        self.assertIn(f"Signed-By: {postgres.PGDG_KEY}\n", sources)
+        self.assertEqual(postgres.with_origin(None), 'Unattended-Upgrade::Origins-Pattern {\n    "origin=apt.postgresql.org";\n};\n')
+        sury = 'Unattended-Upgrade::Origins-Pattern {\n    "origin=deb.sury.org";\n};\n'
+        both = postgres.with_origin(sury)
+        self.assertIn('"origin=deb.sury.org";', both)
+        self.assertIn('"origin=apt.postgresql.org";', both)
+        self.assertEqual(postgres.with_origin(both), both)
 
     def test_local_only(self):
         for ok in ("localhost", "127.0.0.1", "127.0.0.1, ::1", "localhost,::1"):

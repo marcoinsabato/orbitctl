@@ -67,7 +67,7 @@ Redis, one per site with REDIS=on in site.env (docs/redis.md):
 
 PostgreSQL, only on localhost (docs/postgres.md):
   postgres list                 version, state and databases: size, owner
-  postgres install              the postgresql package with orbit's settings (templates/postgres.conf)
+  postgres install              PostgreSQL (POSTGRES_VERSION in server.env) with orbit's settings (templates/postgres.conf)
 
 site security, by kind of project:
   audit run <site>|--all        packages (lockfiles and the OSV database), Laravel configuration, exposed files
@@ -1033,8 +1033,12 @@ def _postgres(a) -> int:
     from .runtimes import php_installed
 
     if a.postgres_command == "install":
-        new = postgres.install()
-        print(f"PostgreSQL {postgres.version()} " + ("installed" if new else "already there")
+        done = postgres.install()
+        for change in done["repository"]:
+            print(change)
+        if done["replaced"]:
+            print(f"PostgreSQL {done['replaced']} removed: its cluster was empty")
+        print(f"PostgreSQL {postgres.version()} " + ("installed" if done["installed"] else "already there")
               + f"; settings in {postgres.conf_path(postgres.cluster())}, only on localhost")
         for v in php_installed():
             if not os.path.isfile(f"/etc/php/{v}/mods-available/pgsql.ini"):

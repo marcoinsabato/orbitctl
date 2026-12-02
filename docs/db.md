@@ -6,7 +6,7 @@ A site gets a database on the server, with a user of its own, through `DB` in
 | `DB` | Database | Installed with |
 |---|---|---|
 | `mysql` | MySQL 8 | `MYSQL=1 bootstrap.sh` ([below](#installing-mysql)) |
-| `pgsql` | PostgreSQL 16 | `orbit postgres install` ([postgres.md](postgres.md)) |
+| `pgsql` | PostgreSQL 16, or the version in `POSTGRES_VERSION` | `orbit postgres install` ([postgres.md](postgres.md)) |
 | nothing | SQLite, in the site's `database/database.sqlite` | |
 
 The `orbit db` commands are the same for both. orbit picks MySQL or PostgreSQL

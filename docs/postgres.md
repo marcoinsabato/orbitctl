@@ -14,7 +14,8 @@ orbit postgres install
 ```
 
 It installs Ubuntu's `postgresql` package (PostgreSQL 16 on Ubuntu 24.04),
-then writes `templates/postgres.conf` into the main cluster's configuration,
+or the version in `POSTGRES_VERSION` ([below](#another-version)), then writes
+`templates/postgres.conf` into the main cluster's configuration,
 `/etc/postgresql/<version>/main/conf.d/90-srv.conf`:
 
 | Setting | Value | Why |
@@ -32,6 +33,25 @@ You can run it again. On a new server, `POSTGRES=1 bootstrap.sh` does it
 ([bootstrap.md](bootstrap.md)). Once PostgreSQL is installed, `bootstrap.sh`
 runs `orbit postgres install` by itself. The package updates itself with
 unattended-upgrades.
+
+### Another version
+
+To run another major version, set it in `server.env`:
+
+```
+POSTGRES_VERSION=17
+```
+
+`orbit postgres install` then takes it from the PostgreSQL project's
+repository, `apt.postgresql.org`:
+- the repository's key goes in `/usr/share/postgresql-common/pgdg/`;
+- the repository goes in `/etc/apt/sources.list.d/pgdg.sources`;
+- its origin is added to the automatic updates, beside PHP's.
+
+If the main cluster of another version is already there, orbit removes it
+first, so the new cluster gets port 5432. It does so only when that cluster holds
+no database. A cluster with data stops the command: upgrade it by hand with
+`pg_upgradecluster`, or keep its version in `POSTGRES_VERSION`.
 
 The PHP extension (`php<version>-pgsql`) is among the packages of every PHP
 version. On a server prepared before it was added, `orbit php install
@@ -61,6 +81,21 @@ orbit db create <domain>              # role, database, credentials in the .env
 orbit artisan <domain> -- optimize
 orbit artisan <domain> -- migrate
 ```
+
+### Collation
+
+PostgreSQL fixes a database's collation when the database is created, and it
+cannot change afterwards. Without anything set, the database gets the cluster's
+default. For an ICU collation, the same on every machine, set it in `site.env`
+before `orbit db create`:
+
+```
+DB_LOCALE=de
+```
+
+orbit creates the database with `locale_provider icu icu_locale 'de'`.
+`orbit db import` creates the database again, with the same setting. For a
+database that already exists, run `orbit db drop` and then `orbit db create`.
 
 The site's PHP needs the `pgsql` extension: `orbit php install <version>`
 adds it on a server prepared before it was among the packages. Credentials,

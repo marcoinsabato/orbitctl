@@ -91,7 +91,7 @@ server broken. The details are in [apply.md](apply.md).
 
 ```
 my-server/              the project: one server
-  server.env            the server's address (HOST, SSH_USER), TIMEZONE, DNS_PROVIDER, OLD_HOST
+  server.env            the server's address (HOST, SSH_USER), TIMEZONE, DNS_PROVIDER, POSTGRES_VERSION, OLD_HOST
   sites/<domain>/       one folder per site: site.env, deploy.sh, optional files
   keys/                 public keys allowed to start deploys (GitHub Actions)
   templates/            optional: files that replace orbit's templates for this project

@@ -93,6 +93,7 @@ class Site:
     dir: str
     db: str = ""
     db_name: str = ""
+    db_locale: str = ""
     workers: bool = True
     node: str = ""
     python: str = ""
@@ -218,6 +219,11 @@ def load_site(domain: str) -> Site:
     db_name = env.get("DB_NAME") or env["SITE_USER"].replace("-", "_")
     if db in DB_LABELS and not re.fullmatch(r"[a-z0-9_]{1,32}", db_name):
         raise SrvError(f"sites/{domain}/site.env: invalid DB_NAME={db_name}", "lowercase letters, digits and _, at most 32")
+    db_locale = env.get("DB_LOCALE", "")
+    if db_locale and db != "pgsql":
+        raise SrvError(f"sites/{domain}/site.env: DB_LOCALE only applies to DB=pgsql", "MySQL sets the collation per column")
+    if db_locale and not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*", db_locale):
+        raise SrvError(f"sites/{domain}/site.env: invalid DB_LOCALE={db_locale}", "an ICU locale, for example DB_LOCALE=de or DB_LOCALE=en-US")
     node, python = env.get("NODE", ""), env.get("PYTHON", "")
     if node and not re.fullmatch(r"\d{2}", node):
         raise SrvError(f"sites/{domain}/site.env: invalid NODE={node}", "the major version, for example NODE=22")
@@ -261,6 +267,7 @@ def load_site(domain: str) -> Site:
         dir=site_dir,
         db=db if db in DB_LABELS else "",
         db_name=db_name if db in DB_LABELS else "",
+        db_locale=db_locale,
         workers=workers == "on",
         node=node,
         python=python,

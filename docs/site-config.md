@@ -30,6 +30,7 @@ CERT_EMAIL=admin@example.com
 | `CERT_EMAIL` | email for Let's Encrypt (expiry notices) | |
 | `DB` | `mysql` for a MySQL database, `pgsql` for PostgreSQL ([db.md](db.md)). Without it, a Laravel site uses SQLite | optional |
 | `DB_NAME` | the database name | optional, default: the user with `_` instead of `-` |
+| `DB_LOCALE` | `pgsql` only: the database's ICU collation (`de`, `en-US`), fixed when `orbit db create` creates it ([postgres.md](postgres.md#collation)) | optional. Without it, the cluster's default |
 | `WEBROOT` | `php` and `static` only: nginx's root, relative to the site's folder (`public`, `dist`) | optional. Default: the site's folder |
 | `PORT` | `nextjs` only: the port of `next start`, on `127.0.0.1`. One per site | required for `nextjs`; `site new` picks the first free one from 3000 |
 | `WORKERS` | `off`: `apply` doesn't install the programs of `supervisor.conf` and the site's `cron` (or removes them); `orbit doctor` reports it | optional, default `on`. Useful during a migration ([site.md](site.md#sites-with-workers-and-crons)) |

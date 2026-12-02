@@ -1,8 +1,9 @@
-"""orbit postgres: Ubuntu's PostgreSQL, only on localhost. Runs on the server, as root.
+"""orbit postgres: PostgreSQL only on localhost. Runs on the server, as root.
 
-The postgresql package (PostgreSQL 16 on Ubuntu 24.04) with orbit's settings in the cluster's conf.d
-(templates/postgres.conf). The OS user postgres logs in with peer authentication, without a password:
-orbit runs psql as that user. docs/postgres.md.
+Ubuntu's postgresql package (PostgreSQL 16 on Ubuntu 24.04), or with POSTGRES_VERSION in server.env that major
+version from the PostgreSQL project's repository (apt.postgresql.org), in the automatic updates. orbit's settings
+go in the cluster's conf.d (templates/postgres.conf). The OS user postgres logs in with peer authentication,
+without a password: orbit runs psql as that user. docs/postgres.md.
 
 The sites with DB=pgsql get a database and a role of their own, like MySQL (db.py calls these functions):
 the database belongs to the site's role, and nobody else can connect to it. The password lives in a
@@ -12,18 +13,27 @@ from __future__ import annotations
 import glob
 import gzip
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 
-from .config import Site, SrvError, list_domains, load_site, read, template_path
+from .config import Site, SrvError, list_domains, load_server, load_site, read, template_path
 
 CONF_NAME = "90-srv.conf"
 UNIT = "postgresql"
 _APT_ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 _LOCAL = ("localhost", "127.0.0.1", "::1")
+
+# apt.postgresql.org (PGDG): every supported major version, for POSTGRES_VERSION in server.env
+PGDG_KEY_URL = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
+PGDG_KEY = "/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"
+PGDG_SOURCES = "/etc/apt/sources.list.d/pgdg.sources"
+PGDG_ORIGIN = "apt.postgresql.org"
 
 
 def cluster() -> str | None:
@@ -89,17 +99,104 @@ def query(sql: str, database: str | None = None) -> list[list[str]]:
     return [line.split("\t") for line in r.stdout.splitlines()]
 
 
-def install() -> bool:
-    """The postgresql package with orbit's settings; restarts only if they changed.
-    False if it was already there (and fixes the settings)."""
+def wanted_version(server: dict[str, str]) -> str:
+    """POSTGRES_VERSION in server.env: a major version from apt.postgresql.org; empty for Ubuntu's package."""
+    wanted = server.get("POSTGRES_VERSION", "")
+    if wanted and not re.fullmatch(r"1[4-9]|[2-9]\d", wanted):
+        raise SrvError(f"server.env: invalid POSTGRES_VERSION={wanted}", "a major version, for example POSTGRES_VERSION=17")
+    return wanted
+
+
+def pgdg_sources(codename: str) -> str:
+    return ("# Written by orbit postgres install (docs/postgres.md)\n"
+            "Types: deb\n"
+            "URIs: https://apt.postgresql.org/pub/repos/apt\n"
+            f"Suites: {codename}-pgdg\n"
+            "Components: main\n"
+            f"Signed-By: {PGDG_KEY}\n")
+
+
+def with_origin(text: str | None) -> str:
+    """The automatic updates' extra origins with apt.postgresql.org; the other lines stay."""
+    line = f'    "origin={PGDG_ORIGIN}";\n'
+    if not text or "Origins-Pattern" not in text:
+        return "Unattended-Upgrade::Origins-Pattern {\n" + line + "};\n"
+    if f"origin={PGDG_ORIGIN}" in text:
+        return text
+    lines = text.splitlines(True)
+    at = next(i for i, x in enumerate(lines) if "Origins-Pattern" in x) + 1
+    lines.insert(at, line)
+    return "".join(lines)
+
+
+def _apt(cmd: list[str], what: str) -> None:
+    r = subprocess.run(cmd, capture_output=True, text=True, env=_APT_ENV)
+    if r.returncode != 0:
+        last = (r.stderr or r.stdout).strip().splitlines()[-3:]
+        raise SrvError(f"{what} failed: {' / '.join(last) or f'code {r.returncode}'}")
+
+
+def _pgdg() -> list[str]:
+    """apt.postgresql.org with its key, among the automatic updates. The changes made; empty if all was there."""
+    from .runtimes import UNATTENDED_SITES, _codename
+
+    changes = []
+    if not os.path.isfile(PGDG_KEY):
+        os.makedirs(os.path.dirname(PGDG_KEY), exist_ok=True)
+        try:
+            with urllib.request.urlopen(PGDG_KEY_URL, timeout=60) as r:
+                key = r.read()
+        except (urllib.error.URLError, OSError) as e:
+            raise SrvError(f"download of {PGDG_KEY_URL} failed: {e}", "check the server's connection, then try again")
+        with open(PGDG_KEY, "wb") as f:
+            f.write(key)
+        os.chmod(PGDG_KEY, 0o644)
+        changes.append(f"key {PGDG_KEY}")
+    text = pgdg_sources(_codename())
+    if not os.path.isfile(PGDG_SOURCES) or read(PGDG_SOURCES) != text:
+        with open(PGDG_SOURCES, "w") as f:
+            f.write(text)
+        changes.append(f"repository {PGDG_SOURCES}")
+    current = read(UNATTENDED_SITES) if os.path.isfile(UNATTENDED_SITES) else None
+    origins = with_origin(current)
+    if origins != current:
+        with open(UNATTENDED_SITES, "w") as f:
+            f.write(origins)
+        changes.append(f"automatic updates from {PGDG_ORIGIN} ({UNATTENDED_SITES})")
+    return changes
+
+
+def _drop_empty_cluster(old: str, wanted: str) -> None:
+    """The main cluster of another major version goes, so the new one takes port 5432; only if it holds no
+    database. A cluster with data is upgraded by hand (pg_upgradecluster), never by orbit."""
+    if not active():
+        raise SrvError(f"PostgreSQL {old} is stopped: orbit cannot check that it is empty",
+                       f"orbit service restart postgresql@{old}-main, then orbit postgres install again")
+    held = [d["name"] for d in databases()]
+    if held:
+        raise SrvError(f"PostgreSQL {old} holds databases ({', '.join(held)}); server.env asks for {wanted}",
+                       f"upgrade by hand with pg_upgradecluster, or POSTGRES_VERSION={old} in server.env")
+    _apt(["pg_dropcluster", "--stop", old, "main"], f"removal of the empty PostgreSQL {old} cluster")
+    _apt(["apt-get", "-y", "purge", f"postgresql-{old}"], f"removal of postgresql-{old}")
+
+
+def install() -> dict:
+    """PostgreSQL with orbit's settings; restarts only if they changed. With POSTGRES_VERSION, that version from
+    apt.postgresql.org, after removing the main cluster of another version if it is empty.
+    What it did: installed (False if it was already there), replaced (the old major version), repository."""
+    wanted = wanted_version(load_server())
+    current = cluster()
+    replaced = None
+    if wanted and current and current != wanted:
+        _drop_empty_cluster(current, wanted)
+        replaced = current
+    repository = _pgdg() if wanted else []
     present = installed()
+    if not present or repository:
+        _apt(["apt-get", "update"], "apt-get update")
     if not present:
-        for cmd, what in ((["apt-get", "update"], "apt-get update"),
-                          (["apt-get", "-y", "install", "postgresql"], "postgresql installation")):
-            r = subprocess.run(cmd, capture_output=True, text=True, env=_APT_ENV)
-            if r.returncode != 0:
-                last = (r.stderr or r.stdout).strip().splitlines()[-3:]
-                raise SrvError(f"{what} failed: {' / '.join(last) or f'code {r.returncode}'}")
+        package = f"postgresql-{wanted}" if wanted else "postgresql"
+        _apt(["apt-get", "-y", "install", package], f"{package} installation")
     major = cluster()
     if major is None:
         raise SrvError("postgresql is installed but has no main cluster in /etc/postgresql",
@@ -116,7 +213,7 @@ def install() -> bool:
             raise SrvError(f"systemctl restart {UNIT} failed: {r.stderr.strip()}",
                            f"tail -n 50 {log(major)}; check templates/postgres.conf")
     subprocess.run(["systemctl", "enable", "--now", UNIT], capture_output=True, text=True)
-    return not present
+    return {"installed": not present, "replaced": replaced, "repository": repository}
 
 
 def databases() -> list[dict]:
@@ -204,9 +301,18 @@ def tables(site: Site) -> int:
     return int(query(_TABLES, site.db_name)[0][0])
 
 
+def create_database_sql(site: Site) -> str:
+    """template0: UTF8 whatever the template1 of the cluster. With DB_LOCALE, an ICU collation, which PostgreSQL
+    fixes when the database is created: it cannot change afterwards."""
+    sql = f"create database {ident(site.db_name)} owner {ident(site.user)} encoding 'UTF8' template template0"
+    if site.db_locale:
+        sql += f" locale_provider icu icu_locale '{site.db_locale}'"
+    return sql
+
+
 def _create_database(site: Site) -> None:
-    # template0: UTF8 whatever the template1 of the cluster; only the site's role can connect
-    query(f"create database {ident(site.db_name)} owner {ident(site.user)} encoding 'UTF8' template template0")
+    # only the site's role can connect
+    query(create_database_sql(site))
     query(f"revoke all on database {ident(site.db_name)} from public")
 
 
