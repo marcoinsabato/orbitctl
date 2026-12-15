@@ -48,7 +48,7 @@ Commands that read accept `--json`: scripts and agents should use it.
 | `orbit env set <site> KEY` | sets a `.env` variable. The value is asked without echo, or read from stdin: `printf '%s' "$VALUE" \| orbit env set <site> KEY` |
 | `orbit env unset <site> KEY --yes` | removes a variable |
 | `orbit env pull <site> [--force]` | downloads the `.env` to `sites/<site>/.env` (`600`, ignored by git and never shipped). Refuses to overwrite local changes not yet pushed, unless `--force` |
-| `orbit env push <site> [--yes] [--rm]` | shows the variables added, removed and changed (names only), asks, and writes the `.env` on the server. Refuses if the server's `.env` changed after the `pull`, or if Laravel can't parse the new one. `--rm` removes the local copy |
+| `orbit env push <site> [--yes] [--rm]` | shows the variables added, removed and changed (names only), asks, and writes the `.env` on the server. Refuses if the server's `.env` changed after the `pull`, or if Laravel can't parse the new one. Without a `pull` (no `.env.pulled`) it writes the site's first `.env`, only if the server has none: a new site that is not migrated. `--rm` removes the local copy |
 | `orbit artisan <site> -- <command>` | `php artisan` as the site's user, with the site's PHP version: `orbit artisan example.com -- migrate:status`. `laravel` sites only |
 | `orbit site new <site> [--type T] [--from-old]` | writes `sites/<site>/` in the project, without touching any server ([site.md](site.md#orbit-site-new)) |
 | `orbit site create <site>` | user, key, deploy key on GitHub (with `gh`), clone, `apply` |

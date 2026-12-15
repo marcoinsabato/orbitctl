@@ -178,7 +178,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("site")
     s = env.add_parser("write")
     s.add_argument("site")
-    s.add_argument("--base", required=True)
+    first = s.add_mutually_exclusive_group(required=True)
+    first.add_argument("--base")
+    first.add_argument("--new", action="store_true", help="the site's first .env: only if the server has none")
     s.add_argument("--check", action="store_true")
 
     dnsp = sub.add_parser("dns", help="the sites' DNS at the provider").add_subparsers(
@@ -779,7 +781,7 @@ def _db_created(site, done: dict) -> None:
     if done["env"]:
         print(f"  credentials in the .env (DB_*).{site.env_hint()}")
     else:
-        print("  there is no .env yet: orbit site migrate writes the credentials, or orbit db create once it exists")
+        print("  there is no .env yet: orbit site migrate, or write it to sites/<site>/.env and orbit env push; then orbit db create writes the credentials")
 
 
 def _db(a, site) -> int:
@@ -1255,7 +1257,7 @@ def _local(a) -> int:
             from . import db
 
             _db_created(site, db.create(site))
-        env = f"  orbit site migrate {site.domain}     (or copy the .env by hand)\n" if site.type != "static" else ""
+        env = f"  orbit site migrate {site.domain}     (or a new .env: sites/{site.domain}/.env, then orbit env push {site.domain})\n" if site.type != "static" else ""
         print(f"\nNext steps:\n{env}"
               f"  orbit deploy {site.domain}\n  curl -k --resolve {site.domain}:443:<ip-server> https://{site.domain}/\n"
               f"  DNS switch, then orbit cert {site.domain}")
@@ -1333,7 +1335,7 @@ def _local(a) -> int:
             ops.env_read(site)
             return 0
         if a.env_command == "write":
-            _print_json(ops.env_write(site, sys.stdin.buffer.read(), a.base, a.check))
+            _print_json(ops.env_write(site, sys.stdin.buffer.read(), None if a.new else a.base, a.check))
             return 0
     raise SrvError("incomplete command", "orbit --help")
 

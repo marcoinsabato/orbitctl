@@ -283,14 +283,26 @@ def env_check(site: Site, data: bytes) -> str | None:
     return r.stderr.decode(errors="replace").split(" at [")[0].strip() or "phpdotenv error"
 
 
-def env_write(site: Site, data: bytes, base: str, check: bool) -> dict:
-    """Replaces the .env, only if the server still has the pulled one (base); check: does not write."""
-    path = _env_path(site)
-    with open(path, "rb") as f:
-        current = f.read()
-    if env_hash(current) != base:
-        raise SrvError(f"the .env of {site.domain} on the server changed after the pull",
-                       f"orbit env pull {site.domain} --force (local changes must be redone)")
+def env_write(site: Site, data: bytes, base: str | None, check: bool) -> dict:
+    """Replaces the .env, only if the server still has the pulled one (base); check: does not write.
+
+    base None: the site's first .env (a new site, not migrated). Only if the server has none.
+    """
+    if base is None:
+        if not os.path.isdir(site.app):
+            raise SrvError(f"{site.app} is missing", f"orbit site create {site.domain}")
+        path = f"{site.app}/.env"
+        if os.path.exists(path):
+            raise SrvError(f"the .env of {site.domain} is already on the server",
+                           f"orbit env pull {site.domain} --force (local changes must be redone)")
+        current = b""
+    else:
+        path = _env_path(site)
+        with open(path, "rb") as f:
+            current = f.read()
+        if env_hash(current) != base:
+            raise SrvError(f"the .env of {site.domain} on the server changed after the pull",
+                           f"orbit env pull {site.domain} --force (local changes must be redone)")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:

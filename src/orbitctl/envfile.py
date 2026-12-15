@@ -86,14 +86,12 @@ def push(domain: str, yes: bool, remove: bool) -> int:
     local, base = paths(domain)
     if not os.path.isfile(local):
         raise SrvError(f"{os.path.relpath(local, PROJECT)} is missing", f"orbit env pull {domain}")
-    if not os.path.isfile(base):
-        raise SrvError(f"{os.path.relpath(base, PROJECT)} is missing: cannot tell which server .env it starts from",
-                       f"orbit env pull {domain} --force (local changes must be redone)")
     with open(local, "rb") as f:
         data = f.read()
     server = load_server()
     remote.ship(server)
-    args = ["env", "write", domain, "--base", read(base).strip()]
+    # no .env.pulled: the site's first .env, and the server refuses if it already has one
+    args = ["env", "write", domain, *(["--base", read(base).strip()] if os.path.isfile(base) else ["--new"])]
     diff = json.loads(remote.capture(server, [*args, "--check"], stdin=data))
     lines = ([f"+ {k}" for k in diff["added"]] + [f"- {k}" for k in diff["removed"]]
              + [f"~ {k}" for k in diff["changed"]])

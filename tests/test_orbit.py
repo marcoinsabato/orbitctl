@@ -179,6 +179,40 @@ class EnvFile(unittest.TestCase):
         for path in envfile.paths("example.com"):
             self.assertTrue(envfile._ignored(path), path)
 
+    def test_first_env_of_a_new_site(self):
+        site = load_site("example.com")
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(Site, "app", new_callable=unittest.mock.PropertyMock, return_value=tmp), \
+                unittest.mock.patch.object(ops, "_write_env") as write:
+            diff = ops.env_write(site, b"APP_KEY=x\nAPP_URL=https://example.com\n", None, check=True)
+            self.assertEqual(diff["added"], ["APP_KEY", "APP_URL"])
+            write.assert_not_called()  # --check writes nothing
+            ops.env_write(site, b"APP_KEY=x\n", None, check=False)
+            self.assertEqual(write.call_args.args[1], f"{tmp}/.env")
+            with open(f"{tmp}/.env", "w") as f:
+                f.write("APP_KEY=old\n")
+            with self.assertRaises(SrvError):  # never over a .env the server already has
+                ops.env_write(site, b"APP_KEY=x\n", None, check=True)
+        with unittest.mock.patch.object(Site, "app", new_callable=unittest.mock.PropertyMock, return_value="/nowhere/x"):
+            with self.assertRaises(SrvError):  # the site is not created yet
+                ops.env_write(site, b"APP_KEY=x\n", None, check=True)
+
+    def test_push_without_a_pull_asks_for_the_first_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved, envfile.SITES = envfile.SITES, tmp
+            try:
+                os.makedirs(f"{tmp}/x.test")
+                local, _ = envfile.paths("x.test")
+                envfile._write_private(local, b"A=1\n")
+                with unittest.mock.patch.object(envfile, "load_server", return_value={}), \
+                        unittest.mock.patch.object(envfile.remote, "ship"), \
+                        unittest.mock.patch.object(envfile.remote, "capture",
+                                                   return_value=json.dumps({"added": [], "removed": [], "changed": [], "other": False})) as capture:
+                    envfile.push("x.test", yes=True, remove=False)
+                self.assertEqual(capture.call_args.args[1], ["env", "write", "x.test", "--new", "--check"])
+            finally:
+                envfile.SITES = saved
+
     def test_pull_keeps_local_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             saved, envfile.SITES = envfile.SITES, tmp
