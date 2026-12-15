@@ -231,6 +231,23 @@ class EnvFile(unittest.TestCase):
                 envfile.SITES = saved
 
 
+class SiteUser(unittest.TestCase):
+    """A removed site's private group survives userdel (www-data is in it): create must not trip on it."""
+
+    def _useradd(self, group_left: bool) -> list[str]:
+        site = load_site("example.com")
+        with unittest.mock.patch.object(ops.pwd, "getpwnam", side_effect=KeyError), \
+                unittest.mock.patch.object(ops, "_group_exists", return_value=group_left), \
+                unittest.mock.patch.object(ops, "read", return_value="ssh-ed25519 AAAA"), \
+                unittest.mock.patch.object(ops, "_run") as run:
+            ops.site_prepare(site)
+        return run.call_args_list[0].args[0]
+
+    def test_a_leftover_group_is_reused(self):
+        self.assertIn("--gid", self._useradd(group_left=True))
+        self.assertNotIn("--gid", self._useradd(group_left=False))
+
+
 class FakeOvh:
     """The OVH API in memory: zones, records, and the calls received."""
 

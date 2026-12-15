@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import datetime
 import glob
+import grp
 import hashlib
 import os
 import pwd
@@ -393,7 +394,9 @@ def site_prepare(site: Site) -> dict:
     try:
         pwd.getpwnam(site.user)
     except KeyError:
-        _run(["useradd", "--create-home", "--shell", "/bin/bash", site.user], f"useradd {site.user}")
+        # a group left by an older site remove (www-data kept it alive) is reused, not an error
+        group = ["--gid", site.user] if _group_exists(site.user) else []
+        _run(["useradd", "--create-home", "--shell", "/bin/bash", *group, site.user], f"useradd {site.user}")
     _run(["sudo", "-u", site.user, "-H", "bash", "-c", _SITE_KEY, "_", host], "the site's ssh key")
     return {"pubkey": read(f"{site.home}/.ssh/id_ed25519.pub").strip(), "cloned": os.path.isdir(f"{site.app}/.git")}
 
@@ -522,6 +525,14 @@ def _user_exists(user: str) -> bool:
         return False
 
 
+def _group_exists(group: str) -> bool:
+    try:
+        grp.getgrnam(group)
+        return True
+    except KeyError:
+        return False
+
+
 def remove_preview(site: Site, purge: bool) -> list[str]:
     """What site remove would remove, without touching anything."""
     out = [r.path for r, _ in resources.removal(site)]
@@ -557,6 +568,9 @@ def site_remove(site: Site, purge: bool) -> dict:
         done["backup"] = {"path": backup, "size": os.path.getsize(backup)}
         subprocess.run(["pkill", "-KILL", "-u", site.user], capture_output=True)
         _run(["userdel", "--remove", site.user], f"userdel {site.user}")
+        # userdel keeps the private group while www-data is in it: a later useradd of the same name would fail
+        if _group_exists(site.user):
+            _run(["groupdel", site.user], f"groupdel {site.user}")
     return done
 
 
