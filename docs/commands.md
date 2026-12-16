@@ -41,6 +41,7 @@ Commands that read accept `--json`: scripts and agents should use it.
 |---|---|
 | `orbit apply <site>\|--all` | applies the committed configuration of `sites/<site>/` and the templates; reloads only the services it touched ([apply.md](apply.md)) |
 | `orbit deploy <site>` | runs the site's deploy (`/opt/deploy/<user>.sh`), as GitHub Actions does. For a `nextjs` site it then starts `next start` if it wasn't running |
+| `orbit deploy --repo <name> [--branch B] [--first SITE...] [--check PATH]` | one release to every site whose `REPO` is `<name>` (whole URL, `owner/name` or just the name) on branch `B` (default `main`): the `--first` sites in that order, then the others by name. After each deploy `GET https://<site><PATH>` (default `/`, no redirects followed) must answer below 400. Stops at the first deploy or check that fails and says which sites run the new release, which one failed and which still run the previous one. Runs from your computer |
 | `orbit cert <site>` | Let's Encrypt certificate for the domain and its aliases, after the DNS points here ([cert.md](cert.md)) |
 | `orbit restart <site>` | restarts the site's programs under supervisor, except Redis |
 | `orbit restart <site> <program>` | only that one (`ssr`, `next`, `redis`...) |

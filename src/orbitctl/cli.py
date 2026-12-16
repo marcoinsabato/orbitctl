@@ -32,6 +32,7 @@ commands that read:
 commands that change things:
   apply <site>|--all      applies the committed configuration
   deploy <site>           runs the site's deploy
+  deploy --repo <name>    every site of that repository, one after the other; stops at the first failure
   cert <site>             Let's Encrypt certificate (after the DNS switch)
   restart <site> [what]   the site's programs under supervisor (all but redis, or one), or php
   env set <site> KEY      the value from stdin (or asked without echo)
@@ -139,8 +140,13 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--all", action="store_true")
         if name == "plan":
             s.add_argument("--json", action="store_true")
-    s = sub.add_parser("deploy", help="deploy of a site")
-    s.add_argument("site")
+    s = sub.add_parser("deploy", help="deploy of a site, or of every site of a repository (--repo)")
+    s.add_argument("site", nargs="?")
+    s.add_argument("--repo", help="every site with this REPO (URL, owner/name or name), one after the other")
+    s.add_argument("--branch", default="main", help="with --repo: only the sites on this BRANCH (default main)")
+    s.add_argument("--first", nargs="+", default=[], metavar="SITE", help="with --repo: these sites first, in order")
+    s.add_argument("--check", default="/", metavar="PATH",
+                   help="with --repo: after each deploy GET https://<site><PATH> must answer below 400 (default /)")
     s = sub.add_parser("cert", help="Let's Encrypt certificate of a site")
     s.add_argument("site")
     s = sub.add_parser("logs", help="logs of a site")
@@ -470,6 +476,9 @@ def _mac(a) -> int:
     if a.command == "dns":
         return _dns(a)
 
+    if a.command == "deploy":
+        return _release(a)
+
     if a.command == "env":
         load_site(a.site)
         if a.env_command == "pull":
@@ -577,6 +586,30 @@ def _forward(a, argv: list[str]) -> int:
     tty = ((a.command == "logs" and a.follow and sys.stdout.isatty()) or (a.command == "db" and a.db_command == "shell")
            or (a.command == "service" and a.service_command == "logs" and a.follow and sys.stdout.isatty()))
     return remote.run(server, argv, tty=tty, stdin=stdin)
+
+
+def _release(a) -> int:
+    from . import release
+
+    domains = release.sites(a.repo, a.branch, a.first)
+    print(f"{a.repo} ({a.branch}): {', '.join(domains)}")
+    server = load_server()
+    remote.ship(server)
+
+    def deploy(domain: str) -> int:
+        print(f"\n--- {domain}", flush=True)
+        return remote.run(server, ["deploy", domain])
+
+    done = release.run(domains, a.check, deploy)
+    print()
+    if done["updated"]:
+        print(f"updated: {', '.join(done['updated'])}")
+    if not done["failed"]:
+        return 0
+    print(f"failed: {done['failed']}: {done['reason']} (state not known: orbit logs {done['failed']})")
+    if done["not_reached"]:
+        print(f"still on the previous release: {', '.join(done['not_reached'])}")
+    return 1
 
 
 def _monitor_url() -> str:
@@ -1373,10 +1406,13 @@ def main(argv: list[str]) -> int:
                 raise SrvError("orbit ui runs on your computer, not on the server")
             from . import ui
             return ui.run()
+        if a.command == "deploy" and bool(a.site) == bool(a.repo):
+            raise SrvError("give a site or --repo", "orbit deploy <site>, or orbit deploy --repo <name>")
         mac_only = (a.command == "old" or (a.command == "site" and a.site_command in ("new", "migrate"))
+                    or (a.command == "deploy" and a.repo)
                     or (a.command == "env" and a.env_command in ("pull", "push")) or a.command == "dns")
         if mac_only and on_server:
-            raise SrvError(f"orbit {a.command} {getattr(a, a.command + '_command')} runs on your computer, not on the server",
+            raise SrvError(f"orbit {a.command} {getattr(a, a.command + '_command', '--repo')} runs on your computer, not on the server",
                            "the server has neither the git repository nor access to the old server")
         if mac_only or (a.command == "site" and a.site_command in ("create", "remove") and not on_server):
             return _mac(a)

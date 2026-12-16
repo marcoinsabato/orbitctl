@@ -24,7 +24,7 @@ import project  # noqa: E402
 
 project.setup()
 
-from orbitctl import audit, backup, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, postgres, redis, remote, resources, runtimes, security, services, ui  # noqa: E402
+from orbitctl import audit, backup, cli, crons, db, dns, envfile, monitor, old, old_inspect, opcache, ops, postgres, redis, release, remote, resources, runtimes, security, services, ui  # noqa: E402
 from orbitctl import site as sitecmd  # noqa: E402
 from orbitctl.config import ENGINE, PROJECT, Site, SrvError, list_domains, load_site, parse_env  # noqa: E402
 from orbitctl.render import render  # noqa: E402
@@ -268,6 +268,58 @@ class SiteUser(unittest.TestCase):
     def test_a_leftover_group_is_reused(self):
         self.assertIn("--gid", self._useradd(group_left=True))
         self.assertNotIn("--gid", self._useradd(group_left=False))
+
+
+class Release(unittest.TestCase):
+    """orbit deploy --repo: the sites of one repository, in order, stopping at the first failure."""
+
+    def test_repo_matches_url_owner_name_or_name(self):
+        for repo in ("git@github.com:me/typofly.git", "https://github.com/me/typofly.git", "ssh://git@host/me/typofly"):
+            for wanted in ("typofly", "me/typofly", "me/typofly.git", repo):
+                self.assertTrue(release.repo_matches(repo, wanted), (repo, wanted))
+        self.assertFalse(release.repo_matches("git@github.com:me/typofly-site.git", "typofly"))
+        self.assertFalse(release.repo_matches("git@github.com:other/typofly.git", "me/typofly"))
+
+    def test_sites_of_a_repo_and_branch(self):
+        self.assertEqual(release.sites("shop", "main", []), ["shop.example.net"])
+        self.assertEqual(release.sites("example/shop", "staging", []), ["staging.shop.example.net"])
+        with self.assertRaises(SrvError):
+            release.sites("nothing", "main", [])
+        with self.assertRaises(SrvError):  # --first must be one of them
+            release.sites("shop", "main", ["example.com"])
+
+    def test_first_sites_lead(self):
+        fake = {d: unittest.mock.Mock(repo="git@github.com:me/app.git", branch="main") for d in ("a.test", "b.test", "c.test")}
+        with unittest.mock.patch.object(release, "list_domains", return_value=sorted(fake)), \
+                unittest.mock.patch.object(release, "load_site", side_effect=fake.__getitem__):
+            self.assertEqual(release.sites("app", "main", ["c.test"]), ["c.test", "a.test", "b.test"])
+
+    def test_stops_at_the_first_failure(self):
+        domains = ["gs.test", "a.test", "b.test"]
+        deployed = []
+
+        def deploy(domain):
+            deployed.append(domain)
+            return 0
+
+        done = release.run(domains, "/login", deploy, status=lambda url: 200)
+        self.assertEqual(done, {"updated": domains, "failed": None, "reason": None, "not_reached": []})
+
+        deployed.clear()
+        done = release.run(domains, "/login", lambda d: deploy(d) if d != "a.test" else 1, status=lambda url: 200)
+        self.assertEqual((done["updated"], done["failed"], done["not_reached"]), (["gs.test"], "a.test", ["b.test"]))
+        self.assertEqual(deployed, ["gs.test"])  # b.test never deployed
+
+        done = release.run(domains, "/login", deploy, status=lambda url: 500 if url.startswith("https://gs.test") else 200)
+        self.assertEqual((done["updated"], done["failed"], done["not_reached"]), ([], "gs.test", ["a.test", "b.test"]))
+        self.assertIn("/login answered 500", done["reason"])
+        done = release.run(["gs.test"], "/", deploy, status=lambda url: "timed out")
+        self.assertEqual(done["failed"], "gs.test")
+
+    def test_site_or_repo_not_both(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["deploy"]), 1)
+            self.assertEqual(cli.main(["deploy", "example.com", "--repo", "blog"]), 1)
 
 
 class FakeOvh:
