@@ -235,6 +235,43 @@ def env_unset(site: Site, key: str) -> bool:
     return True
 
 
+def env_copy(source: Site, target: Site, blank: list[str]) -> dict:
+    """The .env of source becomes target's first .env, on the server: no value leaves it.
+
+    The keys in blank keep their line with an empty value (key:generate wants the APP_KEY line,
+    db create fills DB_*). Only if target has no .env yet. Returns names only.
+    """
+    if source.domain == target.domain:
+        raise SrvError("source and target are the same site")
+    for key in blank:
+        if not _KEY.fullmatch(key):
+            raise SrvError(f"invalid name: {key}", "uppercase letters, digits and _")
+    lines = read(_env_path(source)).splitlines(True)
+    if not os.path.isdir(target.app):
+        raise SrvError(f"{target.app} is missing", f"orbit site create {target.domain}")
+    path = f"{target.app}/.env"
+    if os.path.exists(path):
+        raise SrvError(f"the .env of {target.domain} is already on the server",
+                       f"orbit env set {target.domain} <KEY> for single values")
+    copied, emptied = [], []
+    for i, line in enumerate(lines):
+        m = _ENV_LINE.match(line)
+        if not m:
+            continue
+        if m.group(1) in blank:
+            value = line[m.end():].strip()
+            if value[:1] in ("'", '"') and (len(value) < 2 or value[-1] != value[0]):
+                raise SrvError(f"{m.group(1)} has a multi-line value in {source.domain}", "copy that .env by hand")
+            lines[i] = f"{m.group(1)}=\n"
+            emptied.append(m.group(1))
+        else:
+            copied.append(m.group(1))
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    _write_env(target, path, lines)
+    return {"copied": copied, "emptied": emptied, "absent": sorted(set(blank) - set(emptied))}
+
+
 # The .env as a file on your computer (orbit env pull and push, orbitctl/envfile.py): this is the server side.
 
 def env_hash(data: bytes) -> str:

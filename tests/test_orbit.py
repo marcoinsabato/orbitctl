@@ -197,6 +197,28 @@ class EnvFile(unittest.TestCase):
             with self.assertRaises(SrvError):  # the site is not created yet
                 ops.env_write(site, b"APP_KEY=x\n", None, check=True)
 
+    def test_env_copy_to_a_new_site(self):
+        source, target = load_site("example.com"), load_site("example.org")
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, \
+                unittest.mock.patch.object(Site, "app", new=property(lambda s: {"example.com": a, "example.org": b}[s.domain])), \
+                unittest.mock.patch.object(ops, "_write_env", side_effect=lambda site, path, lines: open(path, "w").write("".join(lines))):
+            with open(f"{a}/.env", "w") as f:
+                f.write("APP_KEY=base64:secret\nAPP_URL=https://example.com\n# shared\nSDI_TOKEN=tok\nDB_PASSWORD=pw")
+            done = ops.env_copy(source, target, ["APP_KEY", "APP_URL", "DB_PASSWORD", "OPENROUTER_KEY"])
+            self.assertEqual(done, {"copied": ["SDI_TOKEN"], "emptied": ["APP_KEY", "APP_URL", "DB_PASSWORD"],
+                                    "absent": ["OPENROUTER_KEY"]})
+            with open(f"{b}/.env") as f:
+                self.assertEqual(f.read(), "APP_KEY=\nAPP_URL=\n# shared\nSDI_TOKEN=tok\nDB_PASSWORD=\n")
+            with self.assertRaises(SrvError):  # never over a .env the target already has
+                ops.env_copy(source, target, [])
+            with self.assertRaises(SrvError):
+                ops.env_copy(source, source, [])
+            os.remove(f"{b}/.env")
+            with open(f"{a}/.env", "w") as f:
+                f.write('APP_KEY="multi\nline"\n')
+            with self.assertRaises(SrvError):  # emptying half a value would break the .env
+                ops.env_copy(source, target, ["APP_KEY"])
+
     def test_push_without_a_pull_asks_for_the_first_env(self):
         with tempfile.TemporaryDirectory() as tmp:
             saved, envfile.SITES = envfile.SITES, tmp

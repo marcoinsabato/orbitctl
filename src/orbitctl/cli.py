@@ -36,6 +36,7 @@ commands that change things:
   restart <site> [what]   the site's programs under supervisor (all but redis, or one), or php
   env set <site> KEY      the value from stdin (or asked without echo)
   env unset <site> KEY --yes
+  env copy <site> <new> [--except KEY...]   <site>'s .env as <new>'s first, on the server
   artisan <site> -- ...   php artisan as the site's user
 
 the .env as a local file, outside git:
@@ -155,7 +156,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("args", nargs=argparse.REMAINDER)
 
     env = sub.add_parser("env", help="a site's .env").add_subparsers(
-        dest="env_command", metavar="<keys|set|unset|pull|push>")
+        dest="env_command", metavar="<keys|set|unset|copy|pull|push>")
     s = env.add_parser("keys")
     s.add_argument("site")
     s.add_argument("--json", action="store_true")
@@ -166,6 +167,11 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("site")
     s.add_argument("key")
     s.add_argument("--yes", action="store_true")
+    s = env.add_parser("copy")
+    s.add_argument("site", help="the site whose .env is copied")
+    s.add_argument("to", help="the new site, without a .env yet")
+    s.add_argument("--except", dest="blank", nargs="+", default=[], metavar="KEY",
+                   help="keys left empty in the copy: the new site's own values")
     s = env.add_parser("pull")
     s.add_argument("site")
     s.add_argument("--force", action="store_true")
@@ -541,6 +547,8 @@ def _forward(a, argv: list[str]) -> int:
             load_site(domain)
     elif getattr(a, "site", None):
         load_site(a.site)
+    if a.command == "env" and a.env_command == "copy":
+        load_site(a.to)
     if a.command in ("apply", "cert"):  # cert ends with an apply
         _require_committed()
     server = load_server()
@@ -1330,6 +1338,17 @@ def _local(a) -> int:
             if not a.yes:
                 raise SrvError(f"env unset removes {a.key} from the .env of {site.domain}", "add --yes to confirm")
             print(f"{a.key} removed" if ops.env_unset(site, a.key) else f"{a.key} was not there")
+            return 0
+        if a.env_command == "copy":
+            target = load_site(a.to)
+            done = ops.env_copy(site, target, a.blank)
+            print(f"{target.domain}: .env copied from {site.domain}, {len(done['copied'])} variables")
+            if done["emptied"]:
+                print(f"  left empty: {', '.join(done['emptied'])}")
+            if done["absent"]:
+                print(f"  not in {site.domain}: {', '.join(done['absent'])}")
+            print(f"Next: orbit db create {target.domain} (DB_*), orbit artisan {target.domain} -- key:generate --force,"
+                  f" orbit env set {target.domain} <KEY> for the others left empty")
             return 0
         if a.env_command == "read":
             ops.env_read(site)
