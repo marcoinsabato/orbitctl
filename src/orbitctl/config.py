@@ -167,6 +167,9 @@ class Site:
         if todo is None:
             return ""
         extra = f" (NEXT_PUBLIC_* with orbit deploy {self.domain})" if self.type == "nextjs" else ""
+        if self.type == "laravel" and self.file("supervisor.conf"):
+            # queue workers keep the configuration they started with: without a restart they use the old values
+            extra = f", then orbit restart {self.domain} (the workers keep the old .env until restarted)"
         return f" For the site to use the new .env: orbit {' '.join(todo[1])}{extra}"
 
     def file(self, name: str) -> str | None:

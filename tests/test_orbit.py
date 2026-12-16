@@ -270,6 +270,15 @@ class SiteUser(unittest.TestCase):
         self.assertNotIn("--gid", self._useradd(group_left=False))
 
 
+class EnvHint(unittest.TestCase):
+    def test_laravel_with_workers_asks_for_a_restart_too(self):
+        site = load_site("example.com")
+        with unittest.mock.patch.object(Site, "file", side_effect=lambda name: "x" if name == "supervisor.conf" else None):
+            self.assertIn("orbit restart example.com", site.env_hint())
+        with unittest.mock.patch.object(Site, "file", return_value=None):
+            self.assertNotIn("orbit restart", site.env_hint())
+
+
 class Release(unittest.TestCase):
     """orbit deploy --repo: the sites of one repository, in order, stopping at the first failure."""
 
